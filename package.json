@@ -1,0 +1,14 @@
+{
+  "name": "nvidia-build-nim-mcp",
+  "version": "1.0.3",
+  "private": true,
+  "type": "module",
+  "description": "Servidor MCP para NVIDIA Build/NIM com cinco ferramentas.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}

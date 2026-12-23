@@ -1,0 +1,39 @@
+import { handleMcp } from './nvidia.mjs';
+import { once } from 'node:events';
+
+// MCP over stdin/stdout. No listening socket, persistent logs or credential file.
+const maxBytes = 6_000_000;
+const env = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY };
+async function write(line) {
+  if (!process.stdout.write(line + '\n')) await once(process.stdout, 'drain');
+}
+async function dispatch(line) {
+  if (!line.length) return;
+  try {
+    const req = new Request('https://localhost.invalid/mcp', { method: 'POST', body: line });
+    const res = await handleMcp(req, env);
+    if (res.status !== 202) await write(await res.text());
+  } catch {
+    await write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } }));
+  }
+}
+let pending = [], size = 0;
+for await (const chunk of process.stdin) {
+  let start = 0;
+  while (start < chunk.length) {
+    const end = chunk.indexOf(10, start);
+    const part = chunk.subarray(start, end < 0 ? chunk.length : end);
+    size += part.length;
+    if (size <= maxBytes) pending.push(part);
+    if (end < 0) break;
+    if (size > maxBytes) {
+      await write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Oversized JSON' } }));
+    } else {
+      await dispatch(Buffer.concat(pending));
+    }
+    start = end + 1;
+    pending = [];
+    size = 0;
+  }
+}
+if (size && size <= maxBytes) await dispatch(Buffer.concat(pending));

@@ -1,0 +1,27 @@
+# Secrets, local state and deployment artifacts
+.env
+.env.*
+.dev.vars*
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.log
+*.db*
+*.sqlite*
+*.zip
+*.tar*
+.npmrc
+.mcp.json
+.app.json
+.openai/
+.codex/
+.wrangler/
+node_modules/
+coverage/
+dist/
+.next/
+.vscode/
+.DS_Store
+Thumbs.db

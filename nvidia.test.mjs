@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createNvidiaClient, handleMcp, BASE_URL, REGISTRY } from './nvidia.mjs';
+const ids = Object.keys(REGISTRY);
+const catalog = { data: [...ids.map(id => ({ id })), { id: 'unknown/embedding' }] };
+const completion = { choices: [{ message: { content: 'resposta' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } };
+function mock(handler = () => Response.json(completion)) {
+  const calls = [];
+  const fetcher = async (url, options) => { calls.push({ url, options }); return url.endsWith('/models') ? Response.json(catalog) : handler(url, options); };
+  return { calls, client: createNvidiaClient({ NVIDIA_API_KEY: 'test-only-key' }, fetcher), fetcher };
+}
+test('catalog pagination and unknown capabilities', async () => {
+  const { client } = mock(); const r = await client.execute('list_models', { limit: 2 });
+  assert.equal(r.total, 5); assert.equal(r.next_offset, 2); assert.equal(r.models.length, 2);
+  const u = await client.execute('list_models', { query: 'embedding' });
+  assert.equal(u.models[0].chat_documented, false); assert.equal(u.models[0].context_window, null);
+});
+test('public catalog does not prove authentication', async () => {
+  const c = createNvidiaClient({}, async () => Response.json(catalog));
+  const r = await c.execute('test_connection'); assert.equal(r.configured, false); assert.equal(r.authentication_verified, false);
+  const q = await c.execute('query_model', { model: ids[0], prompt: 'Oi' }); assert.equal(q.error.code, 'NOT_CONFIGURED');
+});
+test('manual inference pins host, rejects redirects and uses bounded default', async () => {
+  const { client, calls } = mock(); const r = await client.execute('query_model', { model: ids[0], prompt: 'Oi' });
+  assert.equal(r.content, 'resposta'); assert.equal(r.usage.total_tokens, 7); assert.equal(r.cost, null);
+  assert.ok(calls.every(c => c.url.startsWith(BASE_URL + '/')));
+  assert.equal(calls[1].options.redirect, 'manual');
+  const body = JSON.parse(calls[1].options.body); assert.equal(body.max_tokens, 1024); assert.equal(body.stream, false);
+  assert.equal(JSON.stringify(body).includes('test-only-key'), false);
+});
+test('unknown, injected and oversized parameters fail before network', async () => {
+  const { client, calls } = mock();
+  for (const args of [{ model: ids[0], prompt: 'Oi', api_key: 'bad' }, { model: 'https://evil.test', prompt: 'Oi' }, { model: ids[0], prompt: 'x'.repeat(24001) }, { model: ids[0], prompt: 'Oi', max_tokens: 99999 }]) assert.equal((await client.execute('query_model', args)).ok, false);
+  assert.equal(calls.length, 0);
+});
+test('image compatibility and no arbitrary external image URLs', async () => {
+  const { client, calls } = mock();
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=';
+  const blocked = await client.execute('query_model', { model: ids[0], prompt: 'Descreva', images: [png] }); assert.equal(blocked.error.code, 'IMAGE_NOT_SUPPORTED');
+  const ok = await client.execute('query_model', { model: ids[1], prompt: 'Descreva', images: [png] }); assert.equal(ok.ok, true);
+  const external = await client.execute('query_model', { model: ids[1], prompt: 'Descreva', images: ['https://example.com/a.png'] }); assert.equal(external.error.code, 'INVALID_IMAGE');
+  const wrong = await client.execute('query_model', { model: ids[1], prompt: 'Descreva', images: ['data:image/png;base64,YWJjZA=='] }); assert.equal(wrong.error.code, 'INVALID_IMAGE');
+  assert.equal(calls.filter(c => c.url.endsWith('/chat/completions')).length, 1);
+});
+test('selection uses only live and documented compatible candidates', async () => {
+  const { client, calls } = mock(); const r = await client.execute('select_model', { with_images: true });
+  assert.equal(r.selected_model, ids[1]); assert.equal(r.inference_verified, false); assert.equal(calls.length, 1);
+  const no = await client.execute('select_model', { preferred_models: ['unknown/embedding'] }); assert.equal(no.error.code, 'NO_VERIFIED_CANDIDATE');
+});
+test('comparison aborts on rate limit and reports retry-after without retry', async () => {
+  const { client, calls } = mock(() => new Response('secret test-only-key', { status: 429, headers: { 'retry-after': '20' } }));
+  const r = await client.execute('compare_models', { models: ids.slice(0, 3), prompt: 'Oi' });
+  assert.equal(r.results[0].error.code, 'RATE_LIMITED'); assert.equal(r.results[0].error.retry_after_seconds, 20);
+  assert.equal(r.results[1].error.code, 'SKIPPED'); assert.equal(calls.length, 2); assert.equal(JSON.stringify(r).includes('test-only-key'), false);
+});
+test('comparison preserves partial success and identical prompts', async () => {
+  const { client, calls } = mock((url, options) => JSON.parse(options.body).model === ids[1] ? new Response('', { status: 422 }) : Response.json(completion));
+  const r = await client.execute('compare_models', { models: ids.slice(0, 3), prompt: 'Mesmo pedido', max_tokens: 64 });
+  assert.equal(r.ok, true); assert.equal(r.partial, true); assert.equal(r.results[2].ok, true);
+  for (const c of calls.slice(1)) { const b = JSON.parse(c.options.body); assert.equal(b.messages[0].content, 'Mesmo pedido'); assert.equal(b.max_tokens, 64); }
+});
+test('errors are sanitized and no retries on 401, 403, 404, 500, 202, network errors', async () => {
+  for (const status of [401, 403, 404, 500, 202]) {
+    const { client, calls } = mock(() => new Response('secret test-only-key', { status }));
+    const r = await client.execute('query_model', { model: ids[0], prompt: 'Oi' }); assert.equal(r.ok, false); assert.equal(r.error.http_status, status); assert.equal(calls.length, 2); assert.equal(JSON.stringify(r).includes('test-only-key'), false);
+  }
+  const { client } = mock(() => { throw new Error('test-only-key'); });
+  const r = await client.execute('query_model', { model: ids[0], prompt: 'Oi' }); assert.equal(r.error.code, 'NETWORK_ERROR');
+});
+test('no invented token usage; malformed responses rejected', async () => {
+  const { client } = mock(() => Response.json({ choices: completion.choices }));
+  assert.equal((await client.execute('query_model', { model: ids[0], prompt: 'Oi' })).usage, null);
+  const malformed = mock(() => new Response('<html>bad</html>')).client;
+  assert.equal((await malformed.execute('query_model', { model: ids[0], prompt: 'Oi' })).error.code, 'INVALID_UPSTREAM_RESPONSE');
+});
+test('connection probe explicitly tests inference', async () => {
+  const { client, calls } = mock(); const r = await client.execute('test_connection', { probe: true, model: ids[0] });
+  assert.equal(r.authentication_verified, true); assert.equal(r.inference_verified, true); assert.equal(JSON.parse(calls[1].options.body).max_tokens, 128);
+  assert.equal(JSON.parse(calls[1].options.body).reasoning_budget, 0);
+});
+test('probe selects a documented model and excludes arbitrary catalog entries', async () => {
+  const { client, calls } = mock();
+  const r = await client.execute('test_connection', { probe: true });
+  assert.equal(r.ok, true); assert.equal(r.probe.model, ids[0]);
+  const bad = await client.execute('test_connection', { probe: true, model: 'unknown/embedding' });
+  assert.equal(bad.error.code, 'NO_VERIFIED_CANDIDATE');
+  assert.equal(calls.filter(c => c.url.endsWith('/chat/completions')).length, 1);
+});
+test('empty and truncated responses cannot validate a generation probe', async () => {
+  for (const content of [null, '', '   ', 'frase cortada']) {
+    const { client, calls } = mock(() => Response.json({ choices: [{ message: { content }, finish_reason: 'length' }], usage: { total_tokens: 140, completion_tokens_details: { reasoning_tokens: 120 } } }));
+    const r = await client.execute('test_connection', { probe: true, model: ids[0] });
+    assert.equal(r.ok, false); assert.equal(r.authentication_verified, true); assert.equal(r.inference_verified, false);
+    assert.equal(r.probe.truncated, true); assert.equal(r.probe.usage.total_tokens, 140); assert.equal(r.probe.usage.reasoning_tokens, 120);
+    assert.equal(r.error.code, content === 'frase cortada' ? 'INCOMPLETE_RESPONSE' : 'OUTPUT_LIMIT_REACHED');
+    assert.equal(calls.length, 2);
+  }
+});
+test('empty successful HTTP response is distinct from valid visible text', async () => {
+  const { client } = mock(() => Response.json({ choices: [{ message: { content: '' }, finish_reason: 'stop' }] }));
+  const r = await client.execute('query_model', { model: ids[0], prompt: 'Oi' });
+  assert.equal(r.ok, false); assert.equal(r.error.code, 'EMPTY_RESPONSE'); assert.equal(r.response_complete, false); assert.equal(r.authentication_verified, true);
+});
+test('reasoning budget is scoped to documented models and bounded by output', async () => {
+  const { client, calls } = mock();
+  await client.execute('query_model', { model: ids[0], prompt: 'Oi', max_tokens: 256, reasoning_budget: 64 });
+  assert.equal(JSON.parse(calls[1].options.body).reasoning_budget, 64);
+  const invalid = await client.execute('query_model', { model: ids[0], prompt: 'Oi', max_tokens: 16, reasoning_budget: 64 });
+  assert.equal(invalid.error.code, 'INVALID_ARGUMENT');
+  const unsupported = await client.execute('query_model', { model: ids[1], prompt: 'Oi', reasoning_budget: 0 });
+  assert.equal(unsupported.error.code, 'UNSUPPORTED_PARAMETER');
+  await client.execute('query_model', { model: ids[1], prompt: 'Oi' });
+  assert.equal('reasoning_budget' in JSON.parse(calls.at(-1).options.body), false);
+});
+test('MCP discovery, schema, call and malformed input', async () => {
+  const call = (method, params) => handleMcp(new Request('https://private.test/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), {}, async () => Response.json(catalog));
+  assert.deepEqual((await (await call('server/discover')).json()).result.supportedVersions, ['2026-07-28']);
+  const list = await (await call('tools/list')).json(); assert.equal(list.result.tools.length, 5);
+  const result = await (await call('tools/call', { name: 'test_connection' })).json(); assert.equal(result.result.isError, false);
+  const err = await (await call('tools/call', { name: 'bad' })).json(); assert.equal(err.result.isError, true);
+  const bad = await handleMcp(new Request('https://private.test/mcp', { method: 'POST', body: '[' }), {}); assert.equal(bad.status, 400);
+});
