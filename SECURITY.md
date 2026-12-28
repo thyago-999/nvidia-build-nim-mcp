@@ -1,3 +1,9 @@
+# Security
+
+Keep credentials out of source control, prompts, screenshots, logs and issues. Use a trusted local client. For a hosted deployment, follow the [private hosting checklist](docs/hosting.md). Treat model output as untrusted input.
+
+Report sensitive problems through the repository’s private security channel if available. Otherwise, open a public issue requesting a private channel without disclosing the vulnerability, personal information or credentials. Revoke exposed keys at the provider and replace them in your deployment. Removing a key from the latest commit does not remove earlier copies.
+
 # Segurança
 
 ## Proteja a sua instalação

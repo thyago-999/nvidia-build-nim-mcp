@@ -1,0 +1,29 @@
+name: Feature request / Sugerir melhoria
+description: Propose a change / Proponha uma mudança
+title: '[Feature] '
+body:
+- type: markdown
+  attributes:
+    value: English or Portuguese welcome. Never share keys, private prompts, raw logs or personal data. Não inclua
+      chaves, dados pessoais ou logs brutos. For security concerns, see [SECURITY.md](https://github.com/thyago-999/nvidia-build-nim-mcp/blob/main/SECURITY.md).
+- type: textarea
+  id: problem
+  attributes:
+    label: Use case / Caso de uso
+    placeholder: What are you trying to do?
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: Proposed change / Mudança proposta
+    placeholder: What would improve your workflow?
+  validations:
+    required: true
+- type: textarea
+  id: alternatives
+  attributes:
+    label: Alternatives / Alternativas
+    placeholder: What have you tried?
+  validations:
+    required: false

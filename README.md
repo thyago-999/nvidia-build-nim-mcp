@@ -1,60 +1,78 @@
 # NVIDIA Build/NIM MCP
 
-Servidor MCP independente para listar, escolher, consultar e comparar modelos pelo [NVIDIA Build](https://build.nvidia.com/). Todas as chamadas de inferência vão diretamente para `https://integrate.api.nvidia.com/v1/chat/completions`. O catálogo vem de `/v1/models` no mesmo domínio. Sem intermediários de inferência.
+**English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 
-Cada instalação usa sua própria credencial. O repositório contém código e testes. A instalação privada do ChatGPT, os dados pessoais e as chaves ficam fora dele.
+![NVIDIA Build/NIM MCP · stdio → HTTPS](docs/flow.svg)
 
-## Comece pelo modo local
+Compare two or three models on the same prompt from an MCP client. This independent server can also search the NVIDIA Build catalog, check your connection, select a compatible model and send text or images. It is unaffiliated with NVIDIA and OpenAI.
 
-Requer Node.js 22 ou superior. O servidor local usa apenas módulos nativos. Não é preciso instalar pacotes.
+## See a comparison without an API key
 
-1. Baixe o repositório e abra um terminal na pasta.
-2. Execute `node --test` para testar localmente com respostas simuladas e credenciais fictícias.
-3. Para gerar texto, obtenha sua chave no NVIDIA Build e injete `NVIDIA_API_KEY` no ambiente do processo usando um gerenciador de segredos. Evite gravar a chave em configurações, no histórico do terminal ou em conversas.
-4. Em um cliente MCP com suporte a **stdio**, configure o comando `node` e, como único argumento, o caminho absoluto de `server.mjs`. Use o formato aceito pelo seu cliente. Exemplo para clientes com `mcpServers`:
+Use Node.js 22 or newer. No package installation is required.
+
+```sh
+git clone https://github.com/thyago-999/nvidia-build-nim-mcp.git
+cd nvidia-build-nim-mcp
+node examples/compare-offline.mjs
+node --test
+```
+
+The [demo](examples/compare-offline.mjs) runs the real `compare_models` tool against a simulated catalog and two fixed responses. It makes no network calls.
+
+```text
+OFFLINE DEMO | Simulated answers
+Explain cash flow in one sentence.
+Example 1: Cash flow tracks money coming into and going out of a business.
+Example 2: If a shop collects $500 and pays $350 this week, its net cash flow is +$150.
+```
+
+## Connect a local client
+
+Choose a client with stdio support. For real requests, obtain your own key from [NVIDIA Build](https://build.nvidia.com/) and use a secret manager to pass NVIDIA_API_KEY to the server process. Keep the key out of chat, source files, screenshots and logs.
+
+For clients using mcpServers, replace the path below with the absolute path on your machine. On Windows, forward slashes also work in JSON paths.
 
 ```json
 {
   "mcpServers": {
     "nvidia-build-nim": {
       "command": "node",
-      "args": ["/caminho/absoluto/nvidia-build-nim-mcp/server.mjs"]
+      "args": ["C:/projects/nvidia-build-nim-mcp/server.mjs"]
     }
   }
 }
 ```
 
-O processo precisa receber a variável de ambiente. Iniciar `node server.mjs` sozinho deixa o programa aguardando mensagens JSON-RPC pela entrada padrão. Ele não abre uma porta HTTP.
+Restart the client. Running server.mjs alone waits for JSON-RPC input and does not open a web page.
 
-## Ferramentas
+## First comparison
 
-| Ferramenta | Exemplo de argumentos | O que faz |
-| --- | --- | --- |
-| `list_models` | `{"query":"nemotron","limit":10}` | Filtra o catálogo atual e oferece paginação. |
-| `test_connection` | `{}` | Verifica se há chave configurada e se o catálogo responde. |
-| `select_model` | `{"with_images":false}` | Escolhe o primeiro candidato documentado presente no catálogo, respeitando `preferred_models` quando fornecido. |
-| `query_model` | `{"model":"nvidia/nemotron-3.5-lightning-30b-a3b","prompt":"Explique uma API em uma frase.","max_tokens":128}` | Executa uma geração, sujeita à disponibilidade do modelo. |
-| `compare_models` | `{"models":["ID_A","ID_B"],"prompt":"Resuma o ciclo da água."}` | Substitua os IDs por dois ou três modelos do catálogo. Cada geração consome a cota da sua conta. |
+1. Call `test_connection` with `{}`. This checks the key configuration and catalog. Use `{"probe":true}` only if you want an inference request.
+2. Call `list_models` with `{"limit":10}`. Choose two model IDs available to your account. A catalog listing does not guarantee access.
+3. For automatic selection, try `select_model` with `{"with_images":false}`. It picks a documented candidate available in the catalog.
+4. Try `query_model` with `{"model":"ID_A","prompt":"Explain cash flow in one sentence.","max_tokens":128}`.
+5. Try `compare_models` with `{"models":["ID_A","ID_B"],"prompt":"Explain cash flow to a small business owner in one sentence."}`.
 
-Para validar a geração, use `test_connection` com `{"probe":true}`. Esse teste solicita até 128 tokens de saída. Uma resposta vazia ou cortada não confirma a geração completa. A listagem de um modelo por si só não confirma acesso a ele.
+Replace ID_A and ID_B with real IDs. Compare clarity and correctness yourself. Timing includes network latency. Usage is shown only when returned by NVIDIA. Requests run sequentially and each generation uses your account quota.
 
-Para imagens, use `select_model` com `{"with_images":true}` e forneça `images` como lista de imagens PNG, JPEG ou WebP em data URI base64. O servidor verifica formato, tamanho e compatibilidade documentada. Não baixa URLs externas. Consulte os links do registro `REGISTRY` em [nvidia.mjs](nvidia.mjs) para conferir os modelos.
+## Read a live comparison
 
-## Limites e consumo
+Check each entry in `results`. A successful request can still contain incomplete responses. Check `partial`, then inspect each model’s `response_complete`, `finish_reason` and any `error.code`. Compare `content` first. Use `elapsed_ms` for observed time and `usage` for reported tokens. Missing usage is not zero.
 
-- Até 24.000 caracteres por prompt e quatro imagens de até 1 MiB cada.
-- Saída padrão de 1.024 tokens, máximo de 4.096. O modelo Nemotron Lightning do exemplo usa `reasoning_budget=0` por padrão.
-- Cada requisição remota tem prazo de 60 segundos. O servidor não repete inferências automaticamente. Uma chamada interrompida pode já ter consumido cota.
-- O controle local do MCP admite até 12 chamadas de ferramenta por minuto e duas simultâneas por processo. A comparação executa chamadas em sequência.
-- Uso de tokens somente quando informado pela NVIDIA. O tempo inclui rede. Preço, saldo, gratuidade e qualidade não são estimados. O uso pelo ChatGPT ainda envolve processamento do ChatGPT.
+| Symptom | Next step |
+| --- | --- |
+| No tools appear | Check the absolute path, run `node --version` in the client environment and restart the client. |
+| Catalog works but inference fails | Check that the server inherited the key. Catalog access alone does not verify authentication. |
+| A result says `SKIPPED` | Inspect the earlier error before retrying. Previous generations can count against quota. |
 
-## Integração privada com o ChatGPT
+## Limits and privacy
 
-O cliente local está pronto para stdio. Para usar um serviço remoto, crie sua própria hospedagem privada com autenticação. Este repositório inclui os componentes para integração e não dá acesso a um app já instalado.
+- Up to 24,000 prompt characters and 4,096 output tokens. Default output is 1,024 tokens.
+- Use `select_model` with `{"with_images":true}` for image input. Supply up to four PNG, JPEG or WebP base64 data URIs in the images array, up to 1 MiB each. Remote image URLs are not fetched.
+- Up to 12 tool calls per minute and two concurrent calls per local process. Each remote request has a 60-second timeout. No automatic inference retries.
+- Inference goes to NVIDIA. Your client may also process the content. Use synthetic examples for testing.
+- For a private HTTPS deployment, see [deployment notes](docs/hosting.md) and [security guidance](SECURITY.md). The hosted adapter requires your own authentication and storage.
 
-1. Em um host com HTTPS, autentique e autorize cada requisição. Defina `APP_ORIGIN` com a origem HTTPS exata, sem barra final. Use uma origem exclusiva e confiável.
-2. Aplique [schema.sql](schema.sql) em um banco compatível com a interface D1 e vincule-o como `DB`. Guarde 32 bytes aleatórios em base64 como segredo `CREDENTIAL_ENCRYPTION_KEY` no servidor, separado do banco. Planeje a migração antes de trocá-lo.
-3. Monte [key-form.tsx](key-form.tsx) em uma página React privada da mesma origem. Encaminhe `/api/nvidia-key` e `/mcp` para `handlePrivateRequest(request, env, verifiedUserId)` de [hosted.mjs](hosted.mjs). A identidade deve ser estável e vir da sessão verificada pelo servidor. O adaptador não implementa login.
-4. Registre a URL HTTPS de `/mcp` da sua instalação em um cliente compatível com a autenticação do host. Use [SKILL.md](SKILL.md) como instruções de uso. Valide o acesso por usuário e a descoberta das cinco ferramentas antes de cadastrar credenciais.
+## Feedback
 
-Leia [SECURITY.md](SECURITY.md) antes de hospedar. Projeto independente, sem vínculo oficial com a NVIDIA ou a OpenAI.
+Report your OS, Node version, MCP client, tool name, expected result and actual result. Remove keys and personal data. Follow SECURITY.md for sensitive reports.

@@ -1,0 +1,36 @@
+name: Bug report / Relatar erro
+description: Reproduce a problem / Descreva uma falha
+title: '[Bug] '
+body:
+- type: markdown
+  attributes:
+    value: English or Portuguese welcome. Never share keys, private prompts, raw logs or personal data. Não inclua
+      chaves, dados pessoais ou logs brutos. For security concerns, see [SECURITY.md](https://github.com/thyago-999/nvidia-build-nim-mcp/blob/main/SECURITY.md).
+- type: input
+  id: environment
+  attributes:
+    label: Environment / Ambiente
+    placeholder: OS, Node.js version, MCP client, commit or version
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Steps to reproduce / Como reproduzir
+    placeholder: Tool name and minimal steps using fictitious data
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected / Resultado esperado
+    placeholder: What should happen?
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: Actual / Resultado observado
+    placeholder: What happened? Include a sanitized error code if available.
+  validations:
+    required: true

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 240" role="img" aria-labelledby="title desc">
+<title id="title">NVIDIA Build/NIM MCP</title>
+<desc id="desc">Local client to MCP server via stdio, then directly to NVIDIA via HTTPS.</desc>
+<defs>
+ <linearGradient id="bg" x2="1" y2=".2"><stop stop-color="#0a1221"/><stop offset="1" stop-color="#113235"/></linearGradient>
+ <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#84cfbe" opacity=".18"/></pattern>
+</defs>
+<rect width="1080" height="240" rx="18" fill="url(#bg)"/>
+<rect width="1080" height="240" rx="18" fill="url(#grid)"/>
+<g font-family="Arial, sans-serif" fill="#f5fbff">
+<text x="46" y="57" font-size="17" letter-spacing="3" fill="#a5efbe">INDEPENDENT MCP SERVER</text>
+<text x="44" y="121" font-size="48" font-weight="700">NVIDIA Build/NIM</text>
+<text x="46" y="169" font-size="23" fill="#c2dadd">One prompt. Up to three models.</text>
+<g stroke="#83edac" stroke-width="2.5" fill="none">
+<path d="M588 121H700m-9-7 9 7-9 7M814 121H934m-9-7 9 7-9 7"/>
+<rect x="514" y="94" width="74" height="54" rx="8"/><path d="m530 111 10 10-10 10m17 0h19"/>
+<rect x="714" y="80" width="88" height="82" rx="18" fill="#193e3c"/>
+<path d="M735 121h15q8 0 8-10t10-10h12m-22 20h22m-30 0q8 0 8 10t10 10h12"/>
+<rect x="946" y="85" width="73" height="18" rx="6"/><rect x="946" y="112" width="73" height="18" rx="6"/><rect x="946" y="139" width="73" height="18" rx="6"/>
+</g>
+<g text-anchor="middle" font-size="19"><text x="551" y="200">Client</text><text x="758" y="200">MCP server</text><text x="983" y="200">NVIDIA</text>
+<g font-family="monospace" font-size="16" fill="#a5efbe"><text x="645" y="105">stdio</text><text x="874" y="105">HTTPS</text></g></g></g></svg>
