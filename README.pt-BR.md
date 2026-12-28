@@ -1,5 +1,7 @@
 # NVIDIA Build/NIM MCP
 
+[2.0 alfa · Guia de avaliação local e demonstração offline](docs/evaluation.md)
+
 **Português (Brasil)** · [English](README.md) · [Relatar erro](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Sugerir melhoria](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 
 ![NVIDIA Build/NIM MCP · stdio → HTTPS](docs/flow.svg)

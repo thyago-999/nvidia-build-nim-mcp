@@ -1,0 +1,94 @@
+{
+  "version": "0.1",
+  "locale": "pt-BR",
+  "cases": [
+    {
+      "id": "J01",
+      "validator": "json_exact",
+      "prompt": "Recibo fictício da Loja Azul em 03/04/2026, total R$ 47,90. Extraia loja, data (AAAA-MM-DD, origem DD/MM/AAAA) e total_centavos (inteiro). Retorne apenas um objeto JSON, sem Markdown.",
+      "expected": {
+        "loja": "Loja Azul",
+        "data": "2026-04-03",
+        "total_centavos": 4790
+      }
+    },
+    {
+      "id": "J02",
+      "validator": "json_exact",
+      "prompt": "Recibo fictício da Papelaria Sul, total R$ 1.205,03. Extraia loja, data e total_centavos (inteiro). Use null quando não houver data. Retorne apenas um objeto JSON, sem Markdown.",
+      "expected": {
+        "loja": "Papelaria Sul",
+        "data": null,
+        "total_centavos": 120503
+      }
+    },
+    {
+      "id": "J03",
+      "validator": "json_exact",
+      "prompt": "Recibo fictício do Café Rio. Subtotal R$ 50,00. Desconto R$ 5,00. Pago R$ 45,00. Extraia loja, desconto_centavos e pago_centavos, valores inteiros. Retorne apenas um objeto JSON, sem Markdown.",
+      "expected": {
+        "loja": "Café Rio",
+        "desconto_centavos": 500,
+        "pago_centavos": 4500
+      }
+    },
+    {
+      "id": "J04",
+      "validator": "json_exact",
+      "prompt": "Pedido simulado 0071 com duas parcelas de R$ 13,50. Extraia pedido como texto preservando os zeros, parcelas como inteiro e total_centavos como inteiro. Retorne apenas um objeto JSON, sem Markdown.",
+      "expected": {
+        "pedido": "0071",
+        "parcelas": 2,
+        "total_centavos": 2700
+      }
+    },
+    {
+      "id": "C01",
+      "validator": "integer_cents",
+      "prompt": "Saldo inicial de R$ 100,00. Entradas de R$ 23,45 e saídas de R$ 30,01. Qual o saldo final? Responda apenas com o número inteiro em centavos, sem pontuação.",
+      "expected": 9344
+    },
+    {
+      "id": "C02",
+      "validator": "integer_cents",
+      "prompt": "Entraram R$ 85,00 e saíram R$ 106,90. Qual a variação líquida do caixa com sinal negativo se houver redução? Responda apenas com o número inteiro em centavos, sem pontuação.",
+      "expected": -2190
+    },
+    {
+      "id": "C03",
+      "validator": "integer_cents",
+      "prompt": "Venda fictícia de R$ 200,00, comissão de 21,5% e gasto de R$ 17,57 em anúncios. Quanto resta da comissão após os anúncios? Responda apenas com o número inteiro em centavos, sem pontuação.",
+      "expected": 2543
+    },
+    {
+      "id": "C04",
+      "validator": "integer_cents",
+      "prompt": "O caixa variou R$ 8.000,00. Investimentos geraram fluxo de menos R$ 19.450,00 e financiamentos de mais R$ 10.000,00. Não há outros efeitos. Qual o fluxo operacional? Responda apenas com o número inteiro em centavos, sem pontuação.",
+      "expected": 1745000
+    },
+    {
+      "id": "L01",
+      "validator": "literal",
+      "prompt": "Uma empresa comprou uma máquina à vista para uso próprio. Classifique o pagamento na DFC. Responda somente OPERACIONAL, INVESTIMENTO ou FINANCIAMENTO.",
+      "expected": "INVESTIMENTO"
+    },
+    {
+      "id": "L02",
+      "validator": "literal",
+      "prompt": "A empresa recebeu em dinheiro o principal de um empréstimo bancário de longo prazo. Classifique o recebimento na DFC. Responda somente OPERACIONAL, INVESTIMENTO ou FINANCIAMENTO.",
+      "expected": "FINANCIAMENTO"
+    },
+    {
+      "id": "L03",
+      "validator": "literal",
+      "prompt": "Uma venda a prazo foi registrada hoje sem recebimento. Houve entrada de caixa hoje por essa venda? Responda somente SIM ou NAO.",
+      "expected": "NAO"
+    },
+    {
+      "id": "L04",
+      "validator": "literal",
+      "prompt": "O saldo inicial é R$ 500 e as entradas são R$ 90. As saídas são desconhecidas. É possível determinar o saldo final exato? Responda somente SIM ou DADOS_INSUFICIENTES.",
+      "expected": "DADOS_INSUFICIENTES"
+    }
+  ]
+}

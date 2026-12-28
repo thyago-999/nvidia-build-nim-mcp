@@ -1,21 +1,44 @@
-import { handleMcp } from './nvidia.mjs';
+import { handleMcp, createNvidiaClient } from './nvidia.mjs';
 import { once } from 'node:events';
 
 // MCP over stdin/stdout. No listening socket, persistent logs or credential file.
 const maxBytes = 6_000_000;
 const env = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY };
+const evaluation = process.argv.includes('--evaluation')
+  ? (await import('./evaluation/engine.mjs')).createEvaluation(createNvidiaClient(env))
+  : null;
+let running;
 async function write(line) {
   if (!process.stdout.write(line + '\n')) await once(process.stdout, 'drain');
 }
-async function dispatch(line) {
+async function dispatch(line, signal) {
   if (!line.length) return;
   try {
-    const req = new Request('https://localhost.invalid/mcp', { method: 'POST', body: line });
-    const res = await handleMcp(req, env);
+    const req = new Request('https://localhost.invalid/mcp', { method: 'POST', body: line, signal });
+    const res = await handleMcp(req, env, fetch, evaluation);
     if (res.status !== 202) await write(await res.text());
   } catch {
     await write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } }));
   }
+}
+// Keep reading cancellation notifications while a confirmed batch runs.
+async function onLine(line) {
+  if (!evaluation) return dispatch(line);
+  let rpc;
+  try { rpc = JSON.parse(line.toString()); } catch { return dispatch(line); }
+  if (rpc?.jsonrpc === '2.0' && rpc.method === 'notifications/cancelled' &&
+      rpc.id === undefined && running && rpc.params?.requestId === running.id) {
+    running.controller.abort();
+    return;
+  }
+  if (!running && rpc?.method === 'tools/call' && rpc.params?.name === 'evaluate_models' &&
+      rpc.params.arguments?.action === 'execute') {
+    const controller = new AbortController();
+    const done = dispatch(line, controller.signal).finally(() => { running = undefined; });
+    running = { id: rpc.id, controller, done };
+    return;
+  }
+  return dispatch(line);
 }
 let pending = [], size = 0;
 for await (const chunk of process.stdin) {
@@ -29,11 +52,12 @@ for await (const chunk of process.stdin) {
     if (size > maxBytes) {
       await write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Oversized JSON' } }));
     } else {
-      await dispatch(Buffer.concat(pending));
+      await onLine(Buffer.concat(pending));
     }
     start = end + 1;
     pending = [];
     size = 0;
   }
 }
-if (size && size <= maxBytes) await dispatch(Buffer.concat(pending));
+if (size && size <= maxBytes) await onLine(Buffer.concat(pending));
+await running?.done;

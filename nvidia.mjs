@@ -66,12 +66,16 @@ export async function readBounded(body, maxBytes) {
 function errorResult(error) {
   return { ok: false, error: error instanceof ToolError ? { code: error.code, message: error.message, ...error.details } : { code: 'INTERNAL_ERROR', message: 'Falha interna. Nenhum detalhe sensível foi exposto.' } };
 }
-export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => performance.now()) {
+export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => performance.now(), batch = null) {
+  let snapshot;
   const apiKey = typeof env.NVIDIA_API_KEY === 'string' ? env.NVIDIA_API_KEY.trim() : '';
   async function request(path, body) {
     if (!['/models', '/chat/completions'].includes(path)) fail('ENDPOINT_BLOCKED', 'Endpoint não permitido.');
     if (body && !apiKey) fail('NOT_CONFIGURED', 'Configure NVIDIA_API_KEY no ambiente local ou cadastre a chave na sua própria hospedagem privada.');
     const start = now(); const controller = new AbortController();
+    if (batch?.signal?.aborted) fail('CANCELLED', 'Avaliação cancelada.');
+    const cancel = () => controller.abort();
+    batch?.signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => controller.abort(), LIMITS.timeoutMs);
     try {
       const response = await fetchImpl(BASE_URL + path, {
@@ -101,15 +105,22 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
       catch (e) { if (e instanceof ToolError) throw e; if (controller.signal.aborted) throw e; fail('INVALID_UPSTREAM_RESPONSE', 'A NVIDIA não retornou JSON válido.'); }
       return { data, elapsed_ms: Math.round(now() - start) };
     } catch (e) {
+      if (batch?.signal?.aborted) fail('CANCELLED', 'Avaliação cancelada.');
       if (e instanceof ToolError) throw e;
       if (controller.signal.aborted) fail('TIMEOUT', 'A chamada excedeu 60 segundos. Pode ter sido processada pela NVIDIA; não foi repetida.');
       fail('NETWORK_ERROR', 'Não foi possível concluir a conexão com a NVIDIA. Não houve nova tentativa automática.');
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      batch?.signal?.removeEventListener('abort', cancel);
+    }
   }
   async function catalog() {
+    if (batch && snapshot) return snapshot;
     const { data } = await request('/models');
     if (!Array.isArray(data?.data)) fail('INVALID_CATALOG', 'Catálogo retornado em formato inesperado.');
-    return data.data.filter(x => typeof x?.id === 'string').map(x => ({ id: x.id, owned_by: typeof x.owned_by === 'string' ? x.owned_by : null, chat_documented: !!REGISTRY[x.id], images_documented: REGISTRY[x.id]?.images === true, capability_source: REGISTRY[x.id]?.source ?? null, context_window: Number.isInteger(x.context_window) && x.context_window > 0 ? x.context_window : null }));
+    const entries = data.data.filter(x => typeof x?.id === 'string').map(x => ({ id: x.id, owned_by: typeof x.owned_by === 'string' ? x.owned_by : null, chat_documented: !!REGISTRY[x.id], images_documented: REGISTRY[x.id]?.images === true, capability_source: REGISTRY[x.id]?.source ?? null, context_window: Number.isInteger(x.context_window) && x.context_window > 0 ? x.context_window : null }));
+    if (batch) snapshot = entries;
+    return entries;
   }
   async function complete(model, args, models) {
     if (!models.some(x => x.id === model)) fail('MODEL_NOT_LISTED', 'Modelo não consta no catálogo atual.');
@@ -197,7 +208,9 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     }
     fail('UNKNOWN_TOOL', 'Ferramenta desconhecida.');
   }
-  return { async execute(name, args) { try { return await execute(name, args); } catch (e) { return errorResult(e); } } };
+  return {
+    forBatch(signal) { return createNvidiaClient(env, fetchImpl, now, { signal }); },
+    async execute(name, args) { try { return await execute(name, args); } catch (e) { return errorResult(e); } } };
 }
 const schema = properties => ({ type: 'object', properties, additionalProperties: false });
 const model = { type: 'string', minLength: 1, maxLength: 160, description: 'ID exato do catálogo NVIDIA.' };
@@ -211,7 +224,7 @@ export const TOOLS = [
   { name: 'select_model', description: 'Seleciona por preferência, catálogo atual e compatibilidade documentada. Não executa inferência e não promete o melhor modelo. Em seguida use query_model com o ID retornado.', inputSchema: schema({ with_images: { type: 'boolean', default: false }, preferred_models: { type: 'array', minItems: 1, maxItems: 10, items: model } }) },
 ].map(t => ({ ...t, annotations: annotate }));
 let active = 0; let windowStart = 0; let calls = 0;
-export async function handleMcp(request, env, fetchImpl = fetch) {
+export async function handleMcp(request, env, fetchImpl = fetch, evaluation = null) {
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers });
   if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -223,15 +236,20 @@ export async function handleMcp(request, env, fetchImpl = fetch) {
   if (rpc.id === undefined && rpc.method.startsWith('notifications/')) return new Response(null, { status: 202, headers });
   if (rpc.id === undefined || rpc.id === null) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request id required.' } }, 400);
   const result = value => json({ jsonrpc: '2.0', id: rpc.id, result: value });
-  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: '1.0.3' } });
-  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: '1.0.3' } });
+  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.1' : '1.0.3' } });
+  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.1' : '1.0.3' } });
   if (rpc.method === 'ping') return result({});
-  if (rpc.method === 'tools/list') return result({ tools: TOOLS });
+  if (rpc.method === 'tools/list') return result({ tools: evaluation ? [...TOOLS, ...evaluation.tools] : TOOLS });
   if (rpc.method !== 'tools/call') return json({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found.' } });
   const toolResult = value => result({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: !value.ok });
   if (Date.now() - windowStart > 60000) { windowStart = Date.now(); calls = 0; }
   if (active >= LIMITS.concurrentPerIsolate || calls >= LIMITS.callsPerMinutePerIsolate) return toolResult({ ok: false, error: { code: 'LOCAL_RATE_LIMIT', message: 'Limite local deste processo atingido. Aguarde um minuto. Não representa sua quota NVIDIA.' } });
   active++; calls++;
-  try { return toolResult(await createNvidiaClient(env, fetchImpl).execute(rpc.params?.name, rpc.params?.arguments ?? {})); }
+  try {
+    if (evaluation?.tools.some(t => t.name === rpc.params?.name)) {
+      return toolResult(await evaluation.execute(rpc.params.name, rpc.params.arguments ?? {}, request.signal));
+    }
+    return toolResult(await createNvidiaClient(env, fetchImpl).execute(rpc.params?.name, rpc.params?.arguments ?? {}));
+  } catch { return toolResult({ ok: false, error: { code: 'INTERNAL_ERROR' } }); }
   finally { active--; }
 }
