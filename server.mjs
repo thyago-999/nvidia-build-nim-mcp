@@ -4,8 +4,11 @@ import { once } from 'node:events';
 // MCP over stdin/stdout. No listening socket, persistent logs or credential file.
 const maxBytes = 6_000_000;
 const env = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY };
+const persistence = process.argv.includes('--evaluation') && process.argv.includes('--history')
+  ? await import('./evaluation/history.mjs') : null;
 const evaluation = process.argv.includes('--evaluation')
-  ? (await import('./evaluation/engine.mjs')).createEvaluation(createNvidiaClient(env))
+  ? (await import('./evaluation/engine.mjs')).createEvaluation(createNvidiaClient(env), Date.now,
+      persistence?.history(persistence.location))
   : null;
 let running;
 async function write(line) {
@@ -31,8 +34,10 @@ async function onLine(line) {
     running.controller.abort();
     return;
   }
-  if (!running && rpc?.method === 'tools/call' && rpc.params?.name === 'evaluate_models' &&
-      rpc.params.arguments?.action === 'execute') {
+  if (rpc?.method === 'tools/call' && (['ask_auto','route_model'].includes(rpc.params?.name) ||
+      (rpc.params?.name === 'evaluate_models' && rpc.params.arguments?.action === 'execute'))) {
+    if (running) return write(JSON.stringify({jsonrpc:'2.0',id:rpc.id,
+      error:{code:-32000,message:'BUSY'}}));
     const controller = new AbortController();
     const done = dispatch(line, controller.signal).finally(() => { running = undefined; });
     running = { id: rpc.id, controller, done };

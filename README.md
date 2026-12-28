@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alpha 2 · Local evaluation guide and offline demo](docs/evaluation.md)
+[2.0 Alpha 3 · Task routing, evaluation and dashboard](docs/evaluation.md)
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 

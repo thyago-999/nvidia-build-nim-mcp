@@ -44,7 +44,7 @@ function imageData(value) {
   if (!signature) fail('INVALID_IMAGE', 'O conteúdo não corresponde ao formato declarado.');
   return value;
 }
-function chatArgs(a) {
+export function chatArgs(a) {
   const prompt = string(a.prompt, 'prompt', LIMITS.promptChars);
   const max_tokens = integer(a.max_tokens, 'max_tokens', 1, LIMITS.maxTokens, 1024);
   const reasoning_budget = a.reasoning_budget === undefined ? undefined : integer(a.reasoning_budget, 'reasoning_budget', 0, max_tokens, 0);
@@ -135,7 +135,7 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     // This NVIDIA model explicitly documents reasoning_budget. Default to the
     // economical mode, leaving the output budget for user-visible text.
     if (REGISTRY[model]?.reasoningBudget) body.reasoning_budget = args.reasoning_budget ?? 0;
-    if (batch && REGISTRY[model]?.thinkingSwitch) body.chat_template_kwargs = { enable_thinking: false };
+    if (batch && REGISTRY[model]?.thinkingSwitch) body.chat_template_kwargs = { enable_thinking: batch.thinking ?? false };
     let response;
     try { response = await request('/chat/completions', body); }
     catch (error) {
@@ -214,7 +214,7 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     fail('UNKNOWN_TOOL', 'Ferramenta desconhecida.');
   }
   return {
-    forBatch(signal, timeouts) { return createNvidiaClient(env, fetchImpl, now, { signal, timeouts }); },
+    forBatch(signal, timeouts, thinking) { return createNvidiaClient(env, fetchImpl, now, { signal, timeouts, thinking }); },
     async execute(name, args) { try { return await execute(name, args); } catch (e) { return errorResult(e); } } };
 }
 const schema = properties => ({ type: 'object', properties, additionalProperties: false });
@@ -241,8 +241,8 @@ export async function handleMcp(request, env, fetchImpl = fetch, evaluation = nu
   if (rpc.id === undefined && rpc.method.startsWith('notifications/')) return new Response(null, { status: 202, headers });
   if (rpc.id === undefined || rpc.id === null) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request id required.' } }, 400);
   const result = value => json({ jsonrpc: '2.0', id: rpc.id, result: value });
-  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.2' : '1.0.3' } });
-  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.2' : '1.0.3' } });
+  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.3' : '1.0.3' } });
+  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.3' : '1.0.3' } });
   if (rpc.method === 'ping') return result({});
   if (rpc.method === 'tools/list') return result({ tools: evaluation ? [...TOOLS, ...evaluation.tools] : TOOLS });
   if (rpc.method !== 'tools/call') return json({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found.' } });

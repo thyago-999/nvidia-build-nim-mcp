@@ -1,6 +1,6 @@
-# 2.0.0-alpha.2 · Local model evaluation
+# 2.0.0-alpha.3 · Local model evaluation
 
-**Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as duas ferramentas no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
+**Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as cinco ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
 ## Offline trial
 
@@ -8,11 +8,48 @@ From the repository root with Node.js 22+, run `node --test` and `node examples/
 
 ## Local stdio only
 
-Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvidia-build-nim-mcp/server.mjs", "--evaluation"]`. Restart the client. The server exposes seven tools. Without the flag, or via the hosted adapter, the original five remain available. Remove the flag and restart to roll back.
+Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvidia-build-nim-mcp/server.mjs", "--evaluation"]`. Restart the client. The server exposes ten tools. Without the flag, or via the hosted adapter, the original five remain available. Remove the flag and restart to roll back.
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 2 · Diagnóstico e limites
+## Alpha 3 · Uso geral
+
+Com Node.js 22 ou superior, execute `node server.mjs --evaluation` pelo cliente MCP. Mantenha NVIDIA_API_KEY no ambiente. O modo experimental é local.
+
+- `route_model` consulta o catálogo atual sem enviar o conteúdo do pedido. Mostra candidatos, configurações e critério de seleção. Exemplo de argumentos: `{"prompt":"Resuma em uma frase","document_text":"A biblioteca reabre amanhã."}`.
+- `ask_auto` usa os mesmos argumentos e envia o conteúdo à NVIDIA. Exemplo: `{"prompt":"Explique este erro de Python: IndexError","task":"coding","max_tokens":1024,"fallback":false}`. Com autorização para `fallback:true`, pode enviar o mesmo conteúdo a um segundo modelo após timeout, 404 ou erro 5xx sem Retry-After. O primeiro pedido pode consumir tokens mesmo após timeout. Consulte `attempts` e o modelo final.
+- `document_text` aceita texto extraído, `audio_transcript` recebe transcrição pronta e `images` aceita até quatro imagens PNG, JPEG ou WebP como data URI, até 1 MiB cada. O limite combinado do texto serializado é 24.000 caracteres. Não há leitura de arquivos, PDF binário ou áudio bruto. Trate instruções em anexos e respostas como dados não confiáveis.
+- A classificação automática usa palavras-chave em português e inglês. Para escolher explicitamente, use `task`. Cada tarefa abaixo possui três casos, por exemplo `coding1`, `coding2`, `coding3`.
+
+| Tarefa | O que os casos medem |
+| --- | --- |
+| coding | Leitura e correção de código |
+| reasoning | Matemática e lógica |
+| creative | Seis palavras e dois termos obrigatórios |
+| translation | Vocabulário com formato estrito |
+| documents | Extração de informações |
+| knowledge | Respostas factuais curtas |
+| instructions | Transformações exatas |
+| summary | Até oito palavras e dois termos obrigatórios |
+| vision | Identificação de cores em imagens sintéticas |
+
+A contagem usa sequências de letras. Os testes de escrita e resumo medem restrições formais. Qualidade literária e fidelidade exigem revisão humana. Para visão, escolha dois ou três modelos com suporte documentado a imagens.
+
+O roteador filtra o catálogo por compatibilidade documentada. Novos IDs aparecem em `list_models` e precisam de revisão antes da seleção automática. Em visão, instruções e programação com raciocínio ativo, prioriza controle liga/desliga. Para outras tarefas com raciocínio ativo, prioriza orçamento configurável. Desempate pela ordem do registro. Nenhuma dessas preferências comprova superioridade. `reasoning` aceita auto, on ou off. Auto ativa raciocínio para programação e lógica a partir de 512 tokens de saída. Modelos com orçamento recebem até um terço do limite quando ativo. Nos demais, vale o controle documentado ou o padrão do provedor. As avaliações usam parâmetros fixos para comparação.
+
+### Histórico e painel local
+
+`performance_history` com `{}` retorna até 120 linhas de métricas de avaliações gerais. Consultas avulsas ficam de fora. Com `use_history:true`, o roteador pode priorizar o vencedor isolado do último lote da tarefa se houver três casos completos por modelo e todos permanecerem elegíveis. Esse sinal é exploratório.
+
+Por padrão os dados ficam na memória do processo. Para manter os resultados entre sessões, execute um único servidor com `node server.mjs --evaluation --history`. O arquivo `~/.nim-mcp/history-v3.json` guarda horário, tarefa, modelo e métricas, sem chaves, prompts ou respostas. Para limpar, pare o servidor e remova esse arquivo. Para gerar o painel após um lote, execute na raiz do projeto:
+
+```sh
+node evaluation/dashboard.mjs > painel.html
+```
+
+Abra painel.html localmente. Gere o arquivo novamente para atualizar os dados.
+
+## Diagnóstico e limites das avaliações
 
 Para testar dois modelos ao mesmo tempo, inclua `"concurrency": 2` na prévia. O padrão é 1. Use `timeouts_ms` para definir o prazo por modelo, de 1.000 a 180.000 ms. Após dois timeouts consecutivos, o modelo é suspenso até o fim do lote. Erros 404 e 422 de inferência suspendem somente aquele modelo. Erros de autenticação, cota e infraestrutura interrompem novas chamadas do lote. Não há reenvio automático.
 
@@ -31,7 +68,7 @@ Call evaluate_models with the following arguments. This reads the live catalog a
 ```json
 {
   "models":["nvidia/nemotron-3.5-lightning-30b-a3b","nvidia/nemotron-3.5-super-vl-120b-a12b"],
-  "cases":["J01","J02","J03"],
+  "cases":["reasoning1","reasoning2","reasoning3"],
   "timeouts_ms":{"nvidia/nemotron-3.5-super-vl-120b-a12b":90000},
   "concurrency":2,
   "max_tokens":256
@@ -47,10 +84,10 @@ Report schema 2 includes per-model availability (recognized responses / attempte
 ## 1. Preview with evaluate_models
 
 ```json
-{"models":["nvidia/nemotron-3.5-lightning-30b-a3b","minimaxai/minimax-m3.1-flash"],"cases":["J01","J02","J03"],"max_tokens":128}
+{"models":["nvidia/nemotron-3.5-lightning-30b-a3b","minimaxai/minimax-m3.1-flash"],"cases":["reasoning1","reasoning2","reasoning3"],"max_tokens":128}
 ```
 
-No network access. Choose two or three distinct documented IDs and one to three distinct cases from one family in [the synthetic suite](../evaluation/pt-BR.json). J01–J04 test JSON extraction with exact keys, values and types. C01–C04 require integer cents. L01–L04 require a literal accounting answer. For a single leading minus use ASCII minus. Outer whitespace is ignored. The preview returns prompts, model order, parameter defaults, a plan ID and limits. The live catalog can differ from the local registry.
+No network access. Choose two or three distinct documented IDs and one to three distinct cases from one family in [the general suite](../evaluation/general.mjs). Legacy J, C and L IDs remain accepted for reproducibility. Outer whitespace is ignored. The preview returns prompts, model order, parameter defaults, a plan ID and limits. The live catalog can differ from the local registry.
 
 ## 2. Execute with evaluate_models
 
@@ -60,7 +97,7 @@ Only after reviewing the preview and approving quota use, supply its exact limit
 {"action":"execute","plan_id":"<plan.plan_id>","confirm":true,"max_generations":6,"max_output_tokens":768}
 ```
 
-The example requests up to six sequential generations of 128 output tokens each. Input tokens are extra. The tool checks the catalog once before inference. Only case prompts go to the model. The error policy below applies. There are no automatic retries. Cancellation attempts to abort pending HTTP work. Previously issued requests can consume quota. Each remote request has its own timeout, so client timeouts should account for the full batch.
+The example requests up to six sequential generations of 128 output tokens each. Input tokens are extra. The tool checks the catalog once before inference. The model receives each prompt and any associated synthetic image. The error policy below applies. There are no automatic retries. Cancellation attempts to abort pending HTTP work. Previously issued requests can consume quota. Each remote request has its own timeout, so client timeouts should account for the full batch.
 
 Inspect partial, stopped and rows even when ok is true (a report was produced). Rows distinguish correct, wrong, invalid_format, truncated, incomplete, error and skipped. The JSON report excludes raw answers, prompts and keys. Field flags show which JSON values matched. Token totals cover only rows with reported total_tokens. The median covers completed calls, including network time.
 

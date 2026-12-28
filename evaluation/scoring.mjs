@@ -4,6 +4,10 @@ export function grade(test, text) {
   const { validator, expected } = test;
   const status = ok => ({ status: ok ? 'correct' : 'wrong' });
   const invalid = { status: 'invalid_format' };
+  if (validator === 'constraints') {
+    const words = answer.toLowerCase().match(/\p{L}+/gu) ?? [];
+    return status((test.task === 'creative' ? words.length === 6 : words.length <= 8) && expected.every(w => words.includes(w)));
+  }
   if (validator === 'literal') return status(answer === expected);
   if (validator === 'integer_cents') {
     if (!/^-?(0|[1-9]\d*)$/.test(answer) || !Number.isSafeInteger(Number(answer))) return invalid;
