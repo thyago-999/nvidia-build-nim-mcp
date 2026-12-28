@@ -128,10 +128,10 @@ test('MCP preview exposed only to opted-in client', async () => {
   assert.equal((await invoke(null)).isError,true);
   assert.equal(JSON.parse((await invoke(fixture().engine)).content[0].text).preview,true);
 });
-test('stdio discovers eleven tools in alpha mode', () => {
+test('stdio discovers twelve tools in alpha mode', () => {
   const result = spawnSync(process.execPath,['server.mjs','--evaluation'],{encoding:'utf8',
     input:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})+'\n',env:{}});
-  assert.equal(JSON.parse(result.stdout).result.tools.length,11);
+  assert.equal(JSON.parse(result.stdout).result.tools.length,12);
 });
 
 test('one catalog per batch, at most nine generations, no mixed tasks', async () => {

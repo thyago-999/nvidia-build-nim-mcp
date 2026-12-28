@@ -34,7 +34,7 @@ async function onLine(line) {
     running.controller.abort();
     return;
   }
-  if (rpc?.method === 'tools/call' && (['ask_auto','route_model'].includes(rpc.params?.name) ||
+  if (rpc?.method === 'tools/call' && (['ask_auto','route_model','orchestrate_agents'].includes(rpc.params?.name) ||
       (rpc.params?.name === 'evaluate_models' && rpc.params.arguments?.action === 'execute'))) {
     if (running) return write(JSON.stringify({jsonrpc:'2.0',id:rpc.id,
       error:{code:-32000,message:'BUSY'}}));

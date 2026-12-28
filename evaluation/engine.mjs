@@ -1,3 +1,4 @@
+import { agentTool, createAgents } from './agents.mjs';
 import { catalogTool, createCatalog } from '../catalog/index.mjs';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ const list = (values, minItems) => ({ type: 'array', items: { type: 'string', en
   minItems, maxItems: 3, uniqueItems: true });
 const id = { type: 'string', maxLength: 36 };
 const budget = { type: 'integer', minimum: 2, maximum: 9 };
-export const tools = [catalogTool,...routingTools,
+export const tools = [agentTool,catalogTool,...routingTools,
   { name: 'evaluate_models',
     description: 'Use diagnose for catalog only. Preview one PT-BR task per batch (coding, reasoning, creative, translation, documents, knowledge, instructions, summary, vision; append 1-3 to task name). No inference on preview. Only after user approval, execute the exact plan once with its ID and both caps. Live runs use NVIDIA quota.',
     inputSchema: object({
@@ -94,6 +95,7 @@ async function run(client, plan, signal) {
 // One instance per local stdio process. Persistence requires explicit CLI opt-in.
 export function createEvaluation(client, now = Date.now, store = history()) {
   const search = createCatalog();
+  const agents = createAgents(client,store,now);
   let pending, last, busy = false;
   async function execute(name, a, signal) {
     if (!a || typeof a !== 'object' || Array.isArray(a)) return error('INVALID_ARGUMENT');
@@ -101,6 +103,7 @@ export function createEvaluation(client, now = Date.now, store = history()) {
       if (!only(a, ['report_id']) || !last || a.report_id !== last.report_id) return error('REPORT_NOT_FOUND');
       return { ok: true, ...recommend(last) };
     }
+    if (name === agentTool.name) return agents(a,signal);
     if (name === catalogTool.name) return search(a);
     if (routingTools.some(t=>t.name===name)) return route(client,store,name,a,signal);
     if (name !== 'evaluate_models') return error('UNKNOWN_TOOL');

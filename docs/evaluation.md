@@ -1,6 +1,6 @@
-# 2.0.0-alpha.4 · NVIDIA catalog and local evaluation
+# 2.0.0-alpha.5 · Agent orchestration, NVIDIA catalog and evaluation
 
-**Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as seis ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
+**Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
 ## Offline trial
 
@@ -8,11 +8,40 @@ From the repository root with Node.js 22+, run `node --test` and `node examples/
 
 ## Local stdio only
 
-Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvidia-build-nim-mcp/server.mjs", "--evaluation"]`. Restart the client. The server exposes eleven tools. Without the flag, or via the hosted adapter, the original five remain available. Remove the flag and restart to roll back.
+Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvidia-build-nim-mcp/server.mjs", "--evaluation"]`. Restart the client. The server exposes twelve tools. Without the flag, or via the hosted adapter, the original five remain available. Remove the flag and restart to roll back.
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 4 · Catálogo dinâmico
+## Alpha 5 · Orquestração de agentes
+
+A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. São quatro chamadas de texto sequenciais. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
+
+No cliente MCP configurado com `node server.mjs --evaluation` e `NVIDIA_API_KEY` no ambiente, solicite uma prévia com os argumentos abaixo.
+
+```json
+{"action":"preview","prompt":"Revise a função Python def dobro(x): return x + 2 e forneça a correção.","max_tokens":512}
+```
+
+A prévia consulta o catálogo sem enviar o texto para inferência. Confira `plan.steps` e `plan.output_token_limit`. Depois de aprovar, chame a mesma ferramenta no mesmo processo em até cinco minutos.
+
+```json
+{"action":"execute","plan_id":"<plan.plan_id>","confirm":true}
+```
+
+| Etapa | Modelo | Resultado |
+| --- | --- | --- |
+| plan | Principal | Requisitos e critérios de verificação |
+| draft | Principal | Primeira resposta |
+| review | Revisor | Verificação e correções |
+| final | Principal | Resposta consolidada |
+
+A classificação da tarefa define os critérios de revisão. A preferência inicial é Nemotron Lightning com Super VL na revisão, segundo testes exploratórios de texto. Caso faltem no catálogo, a prévia usa os candidatos documentados disponíveis. Um único modelo pode assumir todos os papéis. Os IDs opcionais `primary` e `reviewer` fixam escolhas. Com `use_history:true`, o histórico de avaliações pode orientar a escolha do principal quando não houver ID explícito. Consulte a prévia para saber a combinação efetiva.
+
+O pedido aceita até 8.000 caracteres. Cada etapa usa de 128 a 2.048 tokens de saída configuráveis, com padrão de 768 e teto de 512 para plano e revisão. As entradas são adicionais. O pedido e as sugestões anteriores são enviados à NVIDIA conforme a etapa. O plano fica na memória até ser substituído, consumido ou expirar. O servidor não acrescenta o texto ao histórico.
+
+Uma falha, cancelamento, resposta incompleta ou excesso de contexto interrompe o fluxo sem reenvio automático. A execução confere o catálogo novamente. O resultado inclui `trace` com os modelos, etapas, tempos e consumo informado. Em caso de falha, consulte `error.code` e, quando disponível, `failed_role`. O prazo de cada requisição é de 60 segundos. Ajuste o tempo de espera do cliente para comportar a sequência. A revisão é uma análise de texto e pode errar.
+
+## Catálogo dinâmico
 
 Run `node server.mjs --evaluation` via stdio. Call `search_catalog` with no arguments for a cross-source overview or select a kind below. This is public metadata discovery only. No API key, installation, inference or additional infrastructure required. A listed resource may have separate requirements.
 

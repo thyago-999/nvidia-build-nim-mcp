@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alpha 4 · Search the live NVIDIA catalog, route tasks and evaluate models](docs/evaluation.md)
+[2.0 Alpha 5 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 
