@@ -5,7 +5,7 @@ import {createEvaluation} from './engine.mjs';
 import {handleMcp,createNvidiaClient,REGISTRY} from '../nvidia.mjs';
 import {panelResource} from './panel.mjs';
 import {Script} from 'node:vm';
-const judgment={meaning:'equivalent',correctness:3,coverage:4,relevance:4,clarity:3};
+const judgment={votes:'equivalent',synthesis:'equivalent',correctness:3,coverage:4,relevance:4,clarity:3};
 const raw=JSON.stringify(judgment);
 const votes=['Hot','Warm'].map(content=>({content}));
 test('equivalent wording is separate from correctness',()=>{
@@ -23,7 +23,7 @@ test('no independent votes means no semantic agreement',()=>{
 });
 test('malformed and out-of-range judgments are unscored',()=>{
   for(const text of ['invalid',null,raw.replace('{','{"clarity":1,'),...[
-    {correctness:5},{clarity:-1},{coverage:1.1},{meaning:'ok'},{extra:true}
+    {correctness:5},{clarity:-1},{coverage:1.1},{synthesis:'ok'},{extra:true}
   ].map(v=>JSON.stringify({...judgment,...v}))]){
     assert.equal(evaluateOutput(text,'different_outputs',votes,'A').quality,null);
   }
@@ -65,4 +65,10 @@ test('MCP dashboard can be discovered and read, history exposes scores without p
   const data=(await call('tools/call',{name:'performance_history',arguments:{}})).structuredContent;
   assert.equal(data.agents.find(a=>a.role==='final').score,88);
   assert.doesNotMatch(JSON.stringify(data),/Calcule/);
+});
+test('vote agreement never hides a contradictory or unsupported synthesis',()=>{
+ const judge=extra=>evaluateOutput(JSON.stringify({...judgment,...extra}),'different_outputs',votes,'Cold');
+ assert.equal(judge({synthesis:'contradictory'}).semantic,'contradictory');
+ assert.equal(judge({votes:'contradictory'}).semantic,'contradictory');
+ assert.equal(judge({correctness:0,relevance:0}).semantic,'uncertain');
 });
