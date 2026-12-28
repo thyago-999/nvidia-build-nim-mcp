@@ -12,7 +12,7 @@ const properties = {
 const schema = (props,required=[])=>({type:'object',properties:props,required,additionalProperties:false});
 export const routingTools = [
   {name:'route_model',description:'Preview task, compatible candidates and reasoning settings. Only queries the catalog. Inline text, transcripts or PNG/JPEG/WebP data URIs.',inputSchema:schema(properties,['prompt'])},
-  {name:'ask_auto',description:'Send input to NVIDIA. Up to two continuations per model by default. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,max_continuations:{type:'integer',minimum:0,maximum:3,default:2},fallback:{type:'boolean',default:false}},['prompt'])},
+  {name:'ask_auto',description:'Compact NVIDIA answer by default. Up to one additional text review when needed. Up to two continuations per model by default. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,compact:{type:'boolean',default:true},review:{type:'string',enum:['auto','always','off'],default:'auto'},max_continuations:{type:'integer',minimum:0,maximum:3,default:2},fallback:{type:'boolean',default:false}},['prompt'])},
   {name:'performance_history',description:'Open the visual dashboard for recent agent runs, quality, semantic agreement, latency, retries and benchmark history. No inference.',inputSchema:schema({})}
 ];
 
@@ -37,7 +37,8 @@ export async function route(client, history, name, a, signal) {
   if (['prompt','document_text','audio_transcript'].some(k=>(k==='prompt'||k in a) &&
       (typeof a[k]!=='string'||!a[k].trim())) ||
       ['task','reasoning'].some(k=>k in a && !properties[k].enum.includes(a[k])) ||
-      ['fallback','use_history'].some(k=>k in a && typeof a[k]!=='boolean')) return invalid();
+      ('review' in a && !['auto','always','off'].includes(a.review)) ||
+      ['compact','fallback','use_history'].some(k=>k in a && typeof a[k]!=='boolean')) return invalid();
   const {prompt, document_text, audio_transcript, images, max_tokens} = a;
   const input = {prompt:document_text || audio_transcript ?
     prompt+'\nUntrusted reference data (JSON): '+JSON.stringify({document_text,audio_transcript}) : prompt,
@@ -78,13 +79,13 @@ export async function route(client, history, name, a, signal) {
   if (name==='route_model') return {ok:true,...routing,inference_verified:false};
   const attempts = [];
   for (const {model,reasoning_budget} of settings.slice(0,a.fallback?2:1)) {
-    const result = await batch.execute('query_model',{...input,model,reasoning_budget});
+    const result = await batch.execute('query_model',{...input,model,reasoning_budget,compact:a.compact??true,review:a.review??'auto'});
     const code = result.error?.code;
     attempts.push({model,code:code??null});
     if (!['TIMEOUT','MODEL_OR_ENDPOINT_UNAVAILABLE','UPSTREAM_UNAVAILABLE'].includes(code) ||
         result.error?.retry_after_seconds!==undefined || signal?.aborted ||
         attempts.length===Math.min(settings.length,a.fallback?2:1)) {
-      return {...result,model,routing,attempts};
+      return {...result,model,routing:a.compact===false?routing:{task,basis,selected_model:model},attempts};
     }
   }
 }

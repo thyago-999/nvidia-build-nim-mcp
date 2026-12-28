@@ -62,6 +62,8 @@ Para imagens, use `select_model` com `{"with_images":true}` e forneça `images` 
 
 ## Limites e consumo
 
+Em `query_model` e `ask_auto`, a Alpha 11 usa `compact:true` e `review:"auto"`. Se houver um sinal de erro ou pedido explícito, o servidor pode enviar o pedido e a resposta a um segundo modelo da NVIDIA. Use `review:"off"` para impedir essa chamada ou `"always"` para solicitá-la. Com `compact:false`, você recebe os metadados completos. O tamanho da resposta não mede a cota do Codex.
+
 - Até 24.000 caracteres por prompt e quatro imagens de até 1 MiB cada.
 - A Alpha 10 remove o teto de 4.096 tokens. `max_tokens` vale por trecho e respeita limites do provedor. O padrão é 1.024 ou 3.072 conforme o pedido. O modelo Nemotron Lightning do exemplo usa `reasoning_budget=0` por padrão.
 - O prazo padrão é 60 segundos. A avaliação opcional aceita limites por modelo. A continuação automática só retoma saídas visíveis cortadas por limite. Uma chamada interrompida pode já ter consumido cota.

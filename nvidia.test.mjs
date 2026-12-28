@@ -188,3 +188,84 @@ test('continuation after an interrupted identifier uses a unique line prefix',as
   assert.equal(r.content,'def a(): return 1\ndef second(): return 2');
   assert.ok(r.response_complete);
 });
+
+function economyFixture(first,review='KEEP',finish='stop'){
+  let count=0;
+  const f=mock(()=>++count===1?chunk(first,finish):review instanceof Response?review:chunk(review,'stop'));
+  return {...f,ask:(args={})=>f.client.execute('query_model',{...query,...args})};
+}
+test('compact by default with no extra generation for valid output',async()=>{
+  const f=economyFixture('{"x":1}');
+  const r=await f.ask({prompt:'Somente JSON'});
+  assert.equal(r.review.status,'skipped');
+  assert.equal(f.calls.length,2);
+  assert.equal(r.note,undefined);
+  const verbose=await economyFixture('{"x":1}').ask({prompt:'Somente JSON',compact:false});
+  assert.ok(JSON.stringify(r).length<JSON.stringify(verbose).length);
+});
+test('automatic review fixes malformed JSON and counts both calls',async()=>{
+  const f=economyFixture('{"x":','REPLACE\n{"x":1}');
+  const r=await f.ask({prompt:'Somente JSON'});
+  assert.equal(r.review.reason,'INVALID_JSON');
+  assert.equal(r.review.status,'revised');
+  assert.deepEqual(JSON.parse(r.content),{x:1});
+  assert.notEqual(r.review.model,query.model);
+  assert.equal(r.usage.total_tokens,14);
+  assert.equal(f.calls.length,3);
+});
+test('explicit review can retain a valid answer',async()=>{
+  const r=await economyFixture('OK').ask({review:'always'});
+  assert.equal(r.review.status,'kept_original');
+  assert.equal(r.content,'OK');
+});
+test('disable review independently of compact style',async()=>{
+  const f=economyFixture('invalid');
+  const r=await f.ask({prompt:'Only JSON',review:'off',compact:false});
+  assert.equal(f.calls.length,2);
+  assert.equal(JSON.parse(f.calls[1].options.body).messages[0].content,'Only JSON');
+  assert.ok(r.warning);
+});
+for(const [label,second] of [['malformed','some text'],['invalid replacement','REPLACE\ninvalid'],['timeout',new Response(null,{status:503})]]){
+  test('keep original and stop after '+label,async()=>{
+    const f=economyFixture('{',second);
+    const r=await f.ask({prompt:'Only JSON'});
+    assert.equal(r.content,'{');
+    assert.equal(r.review.status,'kept_original');
+    assert.equal(f.calls.length,3);
+    assert.ok(r.warning);
+    if(label==='timeout')assert.equal(r.usage,null);
+  });
+}
+test('never review partial output or accept invalid switches',async()=>{
+  const f=economyFixture('partial','KEEP','length');
+  for(const arg of [{compact:1},{review:'maybe'}])assert.equal((await f.ask(arg)).ok,false);
+  const r=await f.ask({review:'always',max_continuations:0});
+  assert.equal(r.truncated,true);
+  assert.equal(f.calls.length,2);
+});
+test('detect unfinished code without executing it',async()=>{
+  const f=economyFixture('def add(a,b): raise NotImplementedError','REPLACE\ndef add(a,b): return a+b');
+  const r=await f.ask({prompt:'Python add'});
+  assert.equal(r.review.status,'revised');
+  assert.equal(r.content,'def add(a,b): return a+b');
+});
+test('cross review prefix controls the review without leaking into generation',async()=>{
+  const f=economyFixture('ok');
+  const r=await f.ask({prompt:'Revisão cruzada: Olá'});
+  assert.equal(r.review.reason,'REQUESTED');
+  assert.ok(!JSON.parse(f.calls[1].options.body).messages[0].content.includes('cruzada'));
+  assert.equal(JSON.parse(f.calls[2].options.body).messages[0].role,'system');
+});
+test('check range materialization under an explicit complexity constraint',async()=>{
+  const r=await economyFixture('x=set(range(end))','REPLACE\nx=range(end)').ask({prompt:'Python O(n log n)'});
+  assert.equal(r.review.reason,'CHECK_SPACE_COMPLEXITY');
+  assert.equal(r.review.status,'revised');
+});
+test('check early empty compound results only for Python',async()=>{
+  const snippet='if not items:\n    return ([], [], 0)';
+  const f=economyFixture(snippet,'REPLACE\nreturn compute(items, end)');
+  const r=await f.ask({prompt:'Python function'});
+  assert.equal(r.review.reason,'CHECK_EMPTY_BRANCH');
+  assert.equal(r.review.status,'revised');
+  assert.equal((await economyFixture(snippet).ask()).review.status,'skipped');
+});

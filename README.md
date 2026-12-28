@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alpha 10 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
+[2.0 Alpha 11 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
 [Claude Code / Claude Desktop · Windows](docs/claude.md)
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
@@ -67,6 +67,10 @@ Check each entry in `results`. A successful request can still contain incomplete
 | No tools appear | Check the absolute path, run `node --version` in the client environment and restart the client. |
 | Catalog works but inference fails | Check that the server inherited the key. Catalog access alone does not verify authentication. |
 | A result says `SKIPPED` | Inspect the earlier error before retrying. Previous generations can count against quota. |
+
+## Alpha 11
+
+Direct and automatically routed answers default to `compact:true` and `review:"auto"`. The server can send the request and completed text to one other NVIDIA model if a format check fails, code looks unfinished or a cross-review is requested. Use `review:"off"` to prevent this or `"always"` to request it. Use `compact:false` for full metadata. Shorter replies may reduce context size, but do not measure Codex usage.
 
 ## Limits and privacy
 

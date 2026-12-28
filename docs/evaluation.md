@@ -1,4 +1,4 @@
-# 2.0.0-alpha.10 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.11 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,13 +12,23 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 10 · Continuação automática
+## Alpha 11 · Resposta compacta e revisão sob demanda
+
+`query_model` e `ask_auto` aplicam concisão por instrução, sem cortar o texto final. Em pedidos de código ou JSON sem Markdown podem retirar uma cerca externa. `compact:false` restaura os detalhes. Em `ask_auto`, a lista completa de candidatos fica disponível nessa modalidade ou na prévia `route_model`.
+
+`review:"auto"` verifica JSON solicitado em formato estrito, cercas de código abertas, marcadores de implementação pendente, retornos antecipados com múltiplas listas vazias em Python e criação de coleções com range em pedidos de complexidade linear ou O(n log n). O prefixo “Revisão cruzada:” solicita revisão. `review:"always"` solicita a mesma verificação independentemente dos sinais. `review:"off"` impede a chamada adicional. A análise local é heurística e não valida a semântica do código.
+
+Só há revisão de texto concluído, sem imagens, quando outro modelo documentado está disponível e o pedido de revisão cabe em 24.000 caracteres. O revisor recebe o pedido original e a resposta em uma única chamada sem retomada. Uma substituição precisa seguir o protocolo e passar pelas checagens locais. O resultado informa `review.status` (skipped, off, unavailable, kept_original ou revised) e o motivo quando aplicável. O campo model principal identifica o gerador e review.model identifica o revisor. Em falha do revisor, o texto original permanece. usage agrega os campos informados nas duas etapas, ou fica nulo se não houver medição suficiente.
+
+Comparações, sondas, benchmarks e planos de agentes mantêm seus próprios critérios e orçamentos. A economia de cota do Codex exige medição externa.
+
+## Alpha 11 · Continuação automática
 
 Em `query_model`, `compare_models` e `ask_auto`, `max_tokens` define o orçamento por segmento. O padrão de 1.024 sobe para 3.072 em prompts longos ou com termos de programação. Se houver `max_output_tokens` no catálogo, ele restringe cada segmento. O provedor pode impor limites adicionais. A chave `max_continuations` aceita 0 a 3 e tem padrão 2. Para limitar a uma geração, use 0 e desative o fallback.
 
 Após `length` com texto, o mesmo modelo recebe o pedido e a resposta parcial. O servidor exige um sufixo comum antes de juntar os trechos. Falta de avanço, falha, encaixe duvidoso, limite de bytes ou esgotamento de tentativas preservam o trecho confirmado. Confira `continuation.reason` e `response_complete`. O uso agregado cobre apenas campos informados em todas as chamadas. O histórico de segmentos descreve cada consumo. A retomada pode aumentar a latência e o consumo de entrada. Sondas, benchmarks e planos de agentes preservam os orçamentos originais, sem chamadas de continuação ocultas.
 
-## Alpha 10 · Orquestração de agentes
+## Alpha 11 · Orquestração de agentes
 
 A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
 
@@ -53,7 +63,7 @@ Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para compar
 
 O campo `evaluation.quality.rubric` traz correção, relevância, cobertura e clareza, cada uma de 0 a 4. A nota de 0 a 100 é a soma dividida por 16, multiplicada por 100 e arredondada. Notas abaixo de 60 geram aviso. Não há verificação externa dos fatos. Uma falha do avaliador preserva a resposta com nota nula e aviso. A checagem de números interpreta ponto e vírgula como separadores decimais, sem agrupamento de milhares.
 
-Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 10 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
+Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 11 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
 
 ### Memória, escolha do modelo e consenso
 

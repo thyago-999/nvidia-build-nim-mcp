@@ -128,3 +128,14 @@ test('a corrupt history is preserved and persistence is disabled',t=>{
   store.record('summary',[],Date.now());
   assert.equal(readFileSync(file,'utf8'),'invalid');
 });
+test('ask_auto compact routing and optional second reviewer',async()=>{
+  const {call,sent}=fixture();
+  const a=await call('ask_auto',{prompt:'Hi'});
+  assert.equal(a.routing.settings,undefined);
+  assert.equal(a.review.status,'skipped');
+  assert.equal(sent.length,1);
+  const b=await call('ask_auto',{prompt:'Hi',review:'always',compact:false});
+  assert.ok(b.routing.settings.length);
+  assert.equal(sent.length,3);
+  assert.notEqual(sent[1].model,sent[2].model);
+});
