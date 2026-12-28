@@ -1,6 +1,6 @@
-# 2.0.0-alpha.3 · Local model evaluation
+# 2.0.0-alpha.4 · NVIDIA catalog and local evaluation
 
-**Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as cinco ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
+**Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as seis ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
 ## Offline trial
 
@@ -8,11 +8,37 @@ From the repository root with Node.js 22+, run `node --test` and `node examples/
 
 ## Local stdio only
 
-Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvidia-build-nim-mcp/server.mjs", "--evaluation"]`. Restart the client. The server exposes ten tools. Without the flag, or via the hosted adapter, the original five remain available. Remove the flag and restart to roll back.
+Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvidia-build-nim-mcp/server.mjs", "--evaluation"]`. Restart the client. The server exposes eleven tools. Without the flag, or via the hosted adapter, the original five remain available. Remove the flag and restart to roll back.
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 3 · Uso geral
+## Alpha 4 · Catálogo dinâmico
+
+Run `node server.mjs --evaluation` via stdio. Call `search_catalog` with no arguments for a cross-source overview or select a kind below. This is public metadata discovery only. No API key, installation, inference or additional infrastructure required. A listed resource may have separate requirements.
+
+No cliente MCP, chame `search_catalog` com um dos seguintes exemplos.
+
+| Objetivo | Argumentos |
+| --- | --- |
+| Ver totais das quatro fontes e a primeira página | `{}` |
+| Encontrar modelos Nemotron | `{"kind":"models","query":"nemotron"}` |
+| Encontrar exemplos de agentes | `{"kind":"agents","query":"tool calling"}` |
+| Explorar habilidades por categoria | `{"kind":"skills","query":"vision ai","limit":10}` |
+| Ler a próxima página dessa busca | `{"kind":"skills","query":"vision ai","limit":10,"offset":10}` |
+| Atualizar a lista filtrada de Blueprints | `{"kind":"blueprints","refresh":true}` |
+
+A busca combina termos do nome, ID, proprietário ou categoria em inglês. Use o valor de `next_offset` como `offset` até receber `null`. Cada página padrão contém 20 resultados e aceita até 50. A consulta é filtrada localmente.
+
+- [Modelos públicos](https://integrate.api.nvidia.com/v1/models) aparecem independentemente do registro local. Para seleção automática continuam valendo as capacidades documentadas e a consulta ao catálogo de inferência. A presença de um modelo não garante acesso.
+- [Agentes do NeMo Agent Toolkit](https://github.com/NVIDIA/NeMo-Agent-Toolkit/tree/develop/examples/agents) são exemplos de arquitetura, sem execução automática. A fonte é a lista de exemplos do README.
+- [Skills da NVIDIA](https://github.com/NVIDIA/skills) são referências do índice `skills.sh.json`. Confira os requisitos de cada uma antes de qualquer instalação.
+- [Blueprints](https://build.nvidia.com/blueprints) são lidos nos cartões da página pública. Cada fluxo exige revisão antes de ser permitido. Só entram fluxos utilizáveis diretamente com a chave NVIDIA, sem contêiner, GPU local, instalação separada ou outro serviço. A lista de permissões começa vazia. O campo `excluded` conta cartões distintos descartados, incluindo os ainda não verificados. A página pode exibir apenas parte da coleção.
+
+O servidor consulta endereços fixos em integrate.api.nvidia.com, raw.githubusercontent.com e build.nvidia.com sem enviar credenciais. Não segue redirecionamentos. O limite por fonte é de 30 segundos e 2 MiB. As páginas de agentes e Blueprints podem mudar de formato.
+
+Cada fonte informa `live`, `cached`, `stale` ou `unavailable`. A memória do processo guarda dados por cinco minutos. Se uma atualização falhar, aceita dados anteriores com menos de uma hora, exceto para Blueprints. Resultados incompletos têm `partial:true`. Se todas as fontes solicitadas falharem sem dados reutilizáveis, a ferramenta informa `CATALOG_UNAVAILABLE`. Uma fonte indisponível tem contagem nula. Uma lista válida sem itens elegíveis tem contagem zero.
+
+## Uso geral
 
 Com Node.js 22 ou superior, execute `node server.mjs --evaluation` pelo cliente MCP. Mantenha NVIDIA_API_KEY no ambiente. O modo experimental é local.
 
