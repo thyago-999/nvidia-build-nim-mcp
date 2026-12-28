@@ -13,7 +13,7 @@ const schema = (props,required=[])=>({type:'object',properties:props,required,ad
 export const routingTools = [
   {name:'route_model',description:'Preview task, compatible candidates and reasoning settings. Only queries the catalog. Inline text, transcripts or PNG/JPEG/WebP data URIs.',inputSchema:schema(properties,['prompt'])},
   {name:'ask_auto',description:'Send input to NVIDIA. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,fallback:{type:'boolean',default:false}},['prompt'])},
-  {name:'performance_history',description:'Local general benchmark summaries only. No network.',inputSchema:schema({})}
+  {name:'performance_history',description:'Benchmark summaries and recent per-role performance, including retries and agreement. No network.',inputSchema:schema({})}
 ];
 
 function classify(a) {

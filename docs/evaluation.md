@@ -1,4 +1,4 @@
-# 2.0.0-alpha.6 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.7 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,15 +12,33 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 6 · Orquestração de agentes
+## Alpha 7 · Orquestração de agentes
 
 A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
 
-A primeira etapa executa planejamento e análise especializada em paralelo. A especialidade acompanha a tarefa, como testes de código, cálculo independente, terminologia, edição criativa, verificação de evidências ou auditoria de formato. O redator recebe os dois resultados. O revisor confere o rascunho e o principal gera a resposta final.
+Após os votos, o servidor executa planejamento e análise especializada em paralelo. A especialidade acompanha a tarefa, como testes de código, cálculo independente, terminologia, edição criativa, verificação de evidências ou auditoria de formato. O redator recebe os dois resultados. O revisor confere o rascunho e o principal gera a resposta final.
 
-A prévia mostra `generations` (cinco por padrão), `max_generations` (até seis) e `output_token_limit`, que inclui a reserva de uma tentativa. Para reproduzir as quatro chamadas da Alpha 5, use `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
+A prévia mostra `generations` (sete por padrão), `max_generations` (até oito) e `output_token_limit`, que inclui a reserva de uma tentativa. Para reproduzir as quatro chamadas da Alpha 5, use `consensus:false`, `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
 
 Em tarefas de raciocínio com resposta numérica simples, NUMERIC_RESULT_NOT_CORROBORATED indica ausência do número na revisão ou na análise de apoio. É uma checagem de consistência textual. A presença do número não garante a correção da conta.
+
+### Memória, escolha do modelo e consenso
+
+A prévia de `orchestrate_agents` usa `consensus:true` e `use_history:true` por padrão. Dois modelos distintos respondem separadamente ao pedido antes do planejamento. Cada voto recebe apenas o pedido e a referência opcional de Skill. O revisor e o redator final recebem os dois votos, sem executar o conteúdo. Com `parallel:false`, as etapas são sequenciais e os votos continuam independentes.
+
+| Resultado em consensus.status | Interpretação |
+| --- | --- |
+| exact_match | Os dois votos e a resposta final coincidem após remover espaços externos |
+| different_outputs | Os votos diferem, inclusive em redação ou formato |
+| final_differs | Os votos coincidem, mas a resposta final mudou |
+| insufficient_models | A recuperação deixou apenas um modelo distinto para os dois votos |
+| disabled | O plano foi solicitado com consensus desativado |
+
+Em caso de divergência, a síntese continua disponível com o aviso `NO_EXACT_CONSENSUS`. A comparação é literal, sem juiz semântico ou garantia de acerto. Para respostas longas ou criativas, espere mais divergências. Para operar com um único modelo, use `consensus:false`.
+
+A seleção respeita IDs explícitos e prioriza uma avaliação pareada completa com vencedor único da mesma tarefa. Na ausência dela, `basis:agent_performance` exige pelo menos duas tentativas pareadas por modelo para dois candidatos da tarefa nos últimos 30 dias. Considera somente primeiras tentativas de votos, sem recuperações. Prioriza a proporção de respostas completas e desempata pela mediana de tempo das respostas completas. Modelos sem sucesso ficam fora da preferência medida. A prévia mostra amostras e resultados em `ranking`. Sem amostra suficiente, usa preferências iniciais. `use_history:false` desliga a seleção histórica para aquele plano.
+
+Use `performance_history` com `{}` para consultar `agents` (até 120 tentativas por papel no total) e `rows` (até 120 resumos de avaliações). Cada registro de agente inclui tarefa, papel, modelo, horário, duração, estado, nova tentativa e resultado de consenso do fluxo. O histórico de desempenho exclui textos e chaves. Erros de autenticação, cota e cancelamento não entram na memória. Na instalação local, o histórico é volátil por padrão e pode ser salvo com `--history`. Na versão privada do ChatGPT, os registros de desempenho são criptografados por usuário e ficam disponíveis por 30 dias após a última gravação. As métricas locais e hospedadas são independentes.
 
 ### Referência opcional de Skills NVIDIA
 
@@ -46,6 +64,7 @@ A prévia consulta o catálogo sem enviar o texto para inferência. Confira `pla
 
 | Etapa | Modelo | Resultado |
 | --- | --- | --- |
+| vote_a / vote_b | Principal e revisor | Respostas independentes |
 | plan | Principal | Requisitos e critérios de verificação |
 | specialist | Revisor | Análise paralela ao plano |
 | draft | Principal | Primeira resposta |

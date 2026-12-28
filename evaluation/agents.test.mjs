@@ -21,7 +21,7 @@ function fixture(custom,ids=[lead,second]){
       finish_reason:outcome?.end??'stop'}],usage:{total_tokens:50}});
   });
   const engine=createEvaluation(client,()=>time);
-  const call=(args,signal)=>engine.execute('orchestrate_agents',args.action==='execute'?args:{parallel:false,recovery:false,...args},signal);
+  const call=(args,signal)=>engine.execute('orchestrate_agents',args.action==='execute'?args:{parallel:false,recovery:false,consensus:false,...args},signal);
   const execute=(plan,signal)=>call({action:'execute',plan_id:plan.plan_id,confirm:true},signal);
   return {calls,call,execute,read:()=>reads,expire:()=>time=300000};
 }
@@ -130,7 +130,7 @@ test('parallel roles share no draft and join before drafting',async()=>{
     active--;
     return Response.json({choices:[{message:{content:'note'+n},finish_reason:'stop'}]});
   }));
-  const call=a=>engine.execute('orchestrate_agents',a);
+  const call=a=>engine.execute('orchestrate_agents',a.action==='execute'?a:{...a,consensus:false});
   const {plan}=await call({prompt:'Debug Python',max_tokens:256});
   assert.equal(plan.max_generations,6);
   assert.equal(plan.output_token_limit,1536);
