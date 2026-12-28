@@ -15,14 +15,23 @@ export function history(file) {
           !(r[k]===null && ['median_ms','reported_tokens'].includes(k)))) throw Error('Invalid history');
     return {model:r.model,task:r.task,at:r.at,...Object.fromEntries(fields.map(k=>[k,r[k]]))};
   }
-  function cleanAgent({run,task,at,model,role,retry,elapsed_ms,complete,code,agreement}) {
+  function cleanAgent({run,task,at,model,role,retry,elapsed_ms,complete,code,agreement,semantic,score,rubric,duration_ms}) {
     if(!Object.hasOwn(REGISTRY,model)||!Object.hasOwn(groups,task)||!Number.isSafeInteger(at)||
        !Number.isFinite(elapsed_ms)||elapsed_ms<0||typeof complete!=='boolean'||typeof retry!=='boolean'||
-       !/^[a-f0-9-]{36}$/.test(run)||!['plan','draft','specialist','review','final','vote_a','vote_b'].includes(role)||
+       !/^[a-f0-9-]{36}$/.test(run)||!['plan','draft','specialist','review','final','vote_a','vote_b','assess'].includes(role)||
        !(code===null||/^[A-Z_]{1,64}$/.test(code))||
        ![null,'disabled','exact_match','different_outputs','insufficient_models','final_differs'].includes(agreement))
       throw Error('Invalid agent history');
-    return {run,task,at,model,role,retry,elapsed_ms,complete,code,agreement};
+    const row={run,task,at,model,role,retry,elapsed_ms,complete,code,agreement};
+    if(role==='final' && semantic!==undefined){
+      if(![null,'identical','equivalent','contradictory','not_applicable','uncertain','unavailable'].includes(semantic) ||
+         !(duration_ms===null || (Number.isFinite(duration_ms)&&duration_ms>=0)) ||
+         !(score===null || (Number.isInteger(score)&&score>=0&&score<=100)))throw Error('Invalid score');
+      const keys=['correctness','relevance','coverage','clarity'];
+      if(score!==null&&keys.some(k=>!Number.isInteger(rubric?.[k])||rubric[k]<0||rubric[k]>4))throw Error('Invalid rubric');
+      Object.assign(row,{semantic,score,duration_ms,rubric:score===null?null:Object.fromEntries(keys.map(k=>[k,rubric[k]]))});
+    }
+    return row;
   }
   if (file) {
     try {

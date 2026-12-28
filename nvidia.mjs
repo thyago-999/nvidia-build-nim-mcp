@@ -1,3 +1,4 @@
+import {panelResource,panelHTML} from './evaluation/panel.mjs';
 export const BASE_URL = 'https://integrate.api.nvidia.com/v1';
 export const LIMITS = Object.freeze({ promptChars: 24000, maxTokens: 4096, images: 4, imageBytes: 1048576, compareModels: 3, timeoutMs: 60000, responseBytes: 2097152, callsPerMinutePerIsolate: 12, concurrentPerIsolate: 2 });
 const DOC = 'https://docs.api.nvidia.com/nim/reference/';
@@ -241,12 +242,20 @@ export async function handleMcp(request, env, fetchImpl = fetch, evaluation = nu
   if (rpc.id === undefined && rpc.method.startsWith('notifications/')) return new Response(null, { status: 202, headers });
   if (rpc.id === undefined || rpc.id === null) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request id required.' } }, 400);
   const result = value => json({ jsonrpc: '2.0', id: rpc.id, result: value });
-  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.7' : '1.0.3' } });
-  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.7' : '1.0.3' } });
+  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: evaluation ? {tools:{},resources:{}} : {tools:{}}, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.8' : '1.0.3' } });
+  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: evaluation ? {tools:{},resources:{}} : {tools:{}}, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.8' : '1.0.3' } });
+  if(evaluation && rpc.method==='resources/list')return result({resources:[panelResource]});
+  if(evaluation && rpc.method==='resources/templates/list')return result({resourceTemplates:[]});
+  if(evaluation && rpc.method==='resources/read'){
+    if(rpc.params?.uri!==panelResource.uri)return json({jsonrpc:'2.0',id:rpc.id,error:{code:-32002,message:'Unknown resource'}});
+    return result({contents:[{uri:panelResource.uri,mimeType:panelResource.mimeType,text:panelHTML}]});
+  }
   if (rpc.method === 'ping') return result({});
-  if (rpc.method === 'tools/list') return result({ tools: evaluation ? [...TOOLS, ...evaluation.tools] : TOOLS });
+  if (rpc.method === 'tools/list') return result({ tools: evaluation ? [...TOOLS, ...evaluation.tools.map(t=>t.name==='performance_history'?
+    {...t,title:'Painel de desempenho NVIDIA',_meta:{ui:{resourceUri:panelResource.uri},'openai/outputTemplate':panelResource.uri}}:t)] : TOOLS });
   if (rpc.method !== 'tools/call') return json({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found.' } });
-  const toolResult = value => result({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: !value.ok });
+  const toolResult = value => result({ content: [{ type: 'text', text: JSON.stringify(value) }], isError: !value.ok,
+    ...(value.ok && rpc.params?.name==='performance_history'?{structuredContent:value}:{}) });
   if (Date.now() - windowStart > 60000) { windowStart = Date.now(); calls = 0; }
   if (active >= LIMITS.concurrentPerIsolate || calls >= LIMITS.callsPerMinutePerIsolate) return toolResult({ ok: false, error: { code: 'LOCAL_RATE_LIMIT', message: 'Limite local deste processo atingido. Aguarde um minuto. Não representa sua quota NVIDIA.' } });
   active++; calls++;

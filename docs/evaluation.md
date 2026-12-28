@@ -1,4 +1,4 @@
-# 2.0.0-alpha.7 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.8 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,15 +12,32 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 7 · Orquestração de agentes
+## Alpha 8 · Orquestração de agentes
 
 A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
 
 Após os votos, o servidor executa planejamento e análise especializada em paralelo. A especialidade acompanha a tarefa, como testes de código, cálculo independente, terminologia, edição criativa, verificação de evidências ou auditoria de formato. O redator recebe os dois resultados. O revisor confere o rascunho e o principal gera a resposta final.
 
-A prévia mostra `generations` (sete por padrão), `max_generations` (até oito) e `output_token_limit`, que inclui a reserva de uma tentativa. Para reproduzir as quatro chamadas da Alpha 5, use `consensus:false`, `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
+A prévia mostra `generations` (oito por padrão), `max_generations` (até nove) e `output_token_limit`, que inclui a reserva de uma tentativa. Para reproduzir as quatro chamadas da Alpha 5, use `evaluate:false`, `consensus:false`, `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
 
 Em tarefas de raciocínio com resposta numérica simples, NUMERIC_RESULT_NOT_CORROBORATED indica ausência do número na revisão ou na análise de apoio. É uma checagem de consistência textual. A presença do número não garante a correção da conta.
+
+### Avaliação semântica e painel
+
+Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para comparar os dois votos com a síntese e avaliar a resposta final. A chamada inclui o pedido, votos e resposta, usa até 256 tokens de saída e não é repetida. Desative com `evaluate:false` para manter o orçamento da Alpha 7. O revisor pode ter votado, portanto a nota não é uma auditoria independente.
+
+| evaluation.semantic | Interpretação |
+| --- | --- |
+| identical | Os votos e a síntese têm o mesmo texto após aparar espaços externos |
+| equivalent | O avaliador considerou o sentido das três respostas equivalente |
+| contradictory | O avaliador detectou incompatibilidade ou os três valores numéricos simples divergem |
+| uncertain | O avaliador não concluiu se há equivalência |
+| not_applicable | Consenso desativado ou votos sem dois modelos distintos |
+| unavailable | Não foi possível avaliar a diferença |
+
+O campo `evaluation.quality.rubric` traz correção, relevância, cobertura e clareza, cada uma de 0 a 4. A nota de 0 a 100 é a soma dividida por 16, multiplicada por 100 e arredondada. Notas abaixo de 60 geram aviso. Não há verificação externa dos fatos. Uma falha do avaliador preserva a resposta com nota nula e aviso. A checagem de números interpreta ponto e vírgula como separadores decimais, sem agrupamento de milhares.
+
+Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 8 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
 
 ### Memória, escolha do modelo e consenso
 
@@ -34,7 +51,7 @@ A prévia de `orchestrate_agents` usa `consensus:true` e `use_history:true` por 
 | insufficient_models | A recuperação deixou apenas um modelo distinto para os dois votos |
 | disabled | O plano foi solicitado com consensus desativado |
 
-Em caso de divergência, a síntese continua disponível com o aviso `NO_EXACT_CONSENSUS`. A comparação é literal, sem juiz semântico ou garantia de acerto. Para respostas longas ou criativas, espere mais divergências. Para operar com um único modelo, use `consensus:false`.
+Em caso de divergência, a síntese continua disponível com o aviso `NO_EXACT_CONSENSUS`. O aviso literal é independente da análise de sentido. Para respostas longas ou criativas, espere mais divergências. Para operar com um único modelo, use `consensus:false`.
 
 A seleção respeita IDs explícitos e prioriza uma avaliação pareada completa com vencedor único da mesma tarefa. Na ausência dela, `basis:agent_performance` exige pelo menos duas tentativas pareadas por modelo para dois candidatos da tarefa nos últimos 30 dias. Considera somente primeiras tentativas de votos, sem recuperações. Prioriza a proporção de respostas completas e desempata pela mediana de tempo das respostas completas. Modelos sem sucesso ficam fora da preferência medida. A prévia mostra amostras e resultados em `ranking`. Sem amostra suficiente, usa preferências iniciais. `use_history:false` desliga a seleção histórica para aquele plano.
 
@@ -70,6 +87,7 @@ A prévia consulta o catálogo sem enviar o texto para inferência. Confira `pla
 | draft | Principal | Primeira resposta |
 | review | Revisor | Verificação e correções |
 | final | Principal | Resposta consolidada |
+| assess | Revisor | Sentido e qualidade estimada |
 
 A classificação da tarefa define os critérios de revisão. A preferência inicial é Nemotron Lightning com Super VL na revisão, segundo testes exploratórios de texto. Caso faltem no catálogo, a prévia usa os candidatos documentados disponíveis. Um único modelo pode assumir todos os papéis. Os IDs opcionais `primary` e `reviewer` fixam escolhas. Com `use_history:true`, o histórico de avaliações pode orientar a escolha do principal quando não houver ID explícito. Consulte a prévia para saber a combinação efetiva.
 

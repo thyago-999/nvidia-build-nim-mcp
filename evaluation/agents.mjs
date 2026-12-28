@@ -1,3 +1,4 @@
+import { assess } from './quality.mjs';
 import { randomUUID } from 'node:crypto';
 import { REGISTRY, LIMITS, readBounded } from '../nvidia.mjs';
 import { route } from './router.mjs';
@@ -24,7 +25,7 @@ const model = {type:'string',enum:Object.keys(REGISTRY)};
 const properties = {
   action:{type:'string',enum:['preview','execute'],default:'preview'},
   prompt:{type:'string',minLength:1,maxLength:8000},
-  consensus:{type:'boolean',default:true}, parallel:{type:'boolean',default:true}, recovery:{type:'boolean',default:true},
+  evaluate:{type:'boolean',default:true}, consensus:{type:'boolean',default:true}, parallel:{type:'boolean',default:true}, recovery:{type:'boolean',default:true},
   skill_id:{type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$'},
   primary:model, reviewer:model, use_history:{type:'boolean',default:true},
   max_tokens:{type:'integer',minimum:128,maximum:2048,default:768},
@@ -32,7 +33,7 @@ const properties = {
 };
 export const agentTool = {
   name:'orchestrate_agents',
-  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Default parallel specialist and planner. Alpha 7 defaults to two independent votes and performance-based selection. Up to seven generations plus one recovery. Exact agreement does not verify correctness. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
+  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Default parallel specialist and planner. Alpha 8 defaults to two independent votes and a semantic and quality assessment. Up to eight generations plus one recovery. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
   inputSchema:{type:'object',properties,additionalProperties:false}
 };
 const fail = code => ({ok:false,error:{code}});
@@ -171,6 +172,11 @@ async function run(client,{plan,prompt},signal) {
         const numeric=plan.task==='reasoning' && /^[-+]?\d+(?:[.,]\d+)?$/.test(r.content.trim());
         const consensus=agreement(plan,votes,r.content);
         const warnings=[];
+        const judge=plan.steps.find(s=>s.role==='assess');
+        const evaluation=judge?await assess(batch,judge,prompt,votes,r.content,consensus,signal,elapsed,trace):null;
+        if(evaluation && !evaluation.quality) warnings.push('QUALITY_UNAVAILABLE');
+        if(evaluation?.semantic==='contradictory') warnings.push('SEMANTIC_CONFLICT');
+        if(evaluation?.quality?.score<60 && evaluation.quality) warnings.push('LOW_ESTIMATED_QUALITY');
         if(plan.consensus && consensus.status!=='exact_match') warnings.push('NO_EXACT_CONSENSUS');
         if(numeric) {
           const value=Number(r.content.trim().replace(',','.'));
@@ -179,7 +185,7 @@ async function run(client,{plan,prompt},signal) {
           if(!corroborates(notes.review) || !corroborates(notes.specialist??notes.draft))
             warnings.push('NUMERIC_RESULT_NOT_CORROBORATED');
         }
-        return {ok:true,task:plan.task,content:r.content,model:r.model,warnings,consensus,
+        return {ok:true,task:plan.task,content:r.content,model:r.model,warnings,consensus,evaluation,
           trace,recovered,elapsed_ms:elapsed(),skill_id:plan.skill?.id??null,response_complete:true};
       }
       notes[r.role]=r.content;
@@ -208,17 +214,20 @@ export function createAgents(client,store,now,search) {
           const events=result.trace.filter(x=>!['CANCELLED','AUTHENTICATION_FAILED','ACCESS_DENIED','RATE_LIMITED','NOT_CONFIGURED'].includes(x.code))
             .map(({model,role,retry,elapsed_ms,complete,code})=>({
               run:runId,task:job.plan.task,at,model,role,retry,elapsed_ms,complete,code,
-              agreement:result.consensus?.status??null
+              agreement:result.consensus?.status??null,
+              ...(role==='final'?{semantic:result.evaluation?.semantic??null,
+                score:result.evaluation?.quality?.score??null,rubric:result.evaluation?.quality?.rubric??null,
+                duration_ms:result.elapsed_ms??null}: {})
             }));
           if(events.length) store.recordAgents(events);
           if(store.list().warning) result.memory_warning=store.list().warning;
         }
         return result;
       }
-      const {action='preview',prompt,primary,reviewer,max_tokens=768,use_history=true,consensus=true,parallel=true,recovery=true,skill_id}=a;
-      if (!only(a,['action','prompt','primary','reviewer','max_tokens','use_history','consensus','parallel','recovery','skill_id']) ||
+      const {action='preview',prompt,primary,reviewer,max_tokens=768,use_history=true,evaluate=true,consensus=true,parallel=true,recovery=true,skill_id}=a;
+      if (!only(a,['action','prompt','primary','reviewer','max_tokens','use_history','evaluate','consensus','parallel','recovery','skill_id']) ||
           action!=='preview' || typeof prompt!=='string'||!prompt.trim()||prompt.length>8000 ||
-          typeof consensus!=='boolean'||typeof parallel!=='boolean'||typeof recovery!=='boolean'||
+          typeof evaluate!=='boolean'||typeof consensus!=='boolean'||typeof parallel!=='boolean'||typeof recovery!=='boolean'||
           (skill_id!==undefined && (typeof skill_id!=='string'||!new RegExp(properties.skill_id.pattern).test(skill_id)))||
           typeof use_history!=='boolean'||!Number.isInteger(max_tokens)||max_tokens<128||max_tokens>2048 ||
           [primary,reviewer].some(m=>m!==undefined && (typeof m!=='string'||!Object.hasOwn(REGISTRY,m))))
@@ -252,9 +261,10 @@ export function createAgents(client,store,now,search) {
         steps.unshift({role:'vote_a',model:lead,wave:1,max_tokens},
           {role:'vote_b',model:other,wave:parallel?1:2,max_tokens});
       }
+      if(evaluate) steps.push({role:'assess',model:other,wave:steps.at(-1).wave+1,max_tokens:Math.min(256,max_tokens)});
       const reserve=recovery && lead!==other?1:0;
       const plan={plan_id:randomUUID(),expires_at_ms:now()+300000,task:selection.task,
-        consensus,ranking,basis:primary?'explicit':measured?'agent_performance':useDefault?'preferred_lead':selection.basis,steps,
+        evaluate,consensus,ranking,basis:primary?'explicit':measured?'agent_performance':useDefault?'preferred_lead':selection.basis,steps,
         parallel,specialist:parallel?expertise[selection.task]:null,skill:ref?.skill,
         recovery:!!reserve,generations:steps.length,max_generations:steps.length+reserve,
         output_token_limit:steps.reduce((sum,s)=>sum+s.max_tokens,reserve*max_tokens)};

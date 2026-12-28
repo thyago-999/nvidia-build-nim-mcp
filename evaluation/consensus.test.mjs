@@ -19,7 +19,7 @@ function setup(outcomes=[],store=history()){
   });
   const engine=createEvaluation(client,Date.now,store);
   const call=args=>engine.execute('orchestrate_agents',args);
-  const preview=(args={})=>call({prompt,...args});
+  const preview=(args={})=>call({prompt,evaluate:false,...args});
   const run=async args=>call({action:'execute',confirm:true,plan_id:(await preview(args)).plan.plan_id});
   return {sent,run,preview,store};
 }
