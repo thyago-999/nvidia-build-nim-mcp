@@ -95,7 +95,7 @@ async function run(client, plan, signal) {
 // One instance per local stdio process. Persistence requires explicit CLI opt-in.
 export function createEvaluation(client, now = Date.now, store = history()) {
   const search = createCatalog();
-  const agents = createAgents(client,store,now);
+  const agents = createAgents(client,store,now,search);
   let pending, last, busy = false;
   async function execute(name, a, signal) {
     if (!a || typeof a !== 'object' || Array.isArray(a)) return error('INVALID_ARGUMENT');

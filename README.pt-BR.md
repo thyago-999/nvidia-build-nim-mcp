@@ -1,6 +1,7 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alfa 5 · Orquestração de agentes, catálogo da NVIDIA e avaliação](docs/evaluation.md)
+[2.0 Alfa 6 · Orquestração de agentes, catálogo da NVIDIA e avaliação](docs/evaluation.md)
+[Claude Code / Claude Desktop · Windows](docs/claude.md)
 
 **Português (Brasil)** · [English](README.md) · [Relatar erro](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Sugerir melhoria](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 

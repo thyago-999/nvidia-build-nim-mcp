@@ -21,7 +21,7 @@ function fixture(custom,ids=[lead,second]){
       finish_reason:outcome?.end??'stop'}],usage:{total_tokens:50}});
   });
   const engine=createEvaluation(client,()=>time);
-  const call=(args,signal)=>engine.execute('orchestrate_agents',args,signal);
+  const call=(args,signal)=>engine.execute('orchestrate_agents',args.action==='execute'?args:{parallel:false,recovery:false,...args},signal);
   const execute=(plan,signal)=>call({action:'execute',plan_id:plan.plan_id,confirm:true},signal);
   return {calls,call,execute,read:()=>reads,expire:()=>time=300000};
 }
@@ -117,4 +117,75 @@ test('concurrent confirmations never double dispatch',async()=>{
   assert.equal(r.ok,true);
   assert.equal(s.error.code,'BUSY');
   assert.equal(f.calls.length,4);
+});
+
+test('parallel roles share no draft and join before drafting',async()=>{
+  let active=0,peak=0;
+  const bodies=[];
+  const engine=createEvaluation(createNvidiaClient({NVIDIA_API_KEY:'test'},async(url,opts)=>{
+    if(!opts.body)return Response.json({data:[lead,second].map(id=>({id}))});
+    const n=bodies.push(JSON.parse(opts.body).messages[0].content);
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setTimeout(resolve,5));
+    active--;
+    return Response.json({choices:[{message:{content:'note'+n},finish_reason:'stop'}]});
+  }));
+  const call=a=>engine.execute('orchestrate_agents',a);
+  const {plan}=await call({prompt:'Debug Python',max_tokens:256});
+  assert.equal(plan.max_generations,6);
+  assert.equal(plan.output_token_limit,1536);
+  const r=await call({action:'execute',plan_id:plan.plan_id,confirm:true});
+  assert.equal(peak,2);
+  assert.equal(r.trace.length,5);
+  assert.match(bodies[1],/Test engineer/);
+  assert.doesNotMatch(bodies[1],/note1/);
+  assert.match(bodies[2],/note1.*note2/);
+});
+for(const status of [404,503,401,403,429,422]) test('limited recovery for '+status,async()=>{
+  const f=fixture(n=>n===2?new Response(null,{status}):null);
+  const {plan}=await f.call({prompt,parallel:true,recovery:true});
+  const r=await f.execute(plan);
+  if([404,503].includes(status)){
+    assert.equal(r.recovered,true);
+    assert.equal(r.trace.length,6);
+    assert.equal(r.trace[2].retry,true);
+    assert.notEqual(r.trace[2].model,r.trace[1].model);
+  }else{
+    assert.equal(r.ok,false);
+    assert.equal(f.calls.length,2);
+  }
+});
+test('recovery respects retry-after and stops after one retry',async()=>{
+  for (const wait of [true,false]){
+    const f=fixture(()=>new Response(null,{status:503,headers:wait?{'retry-after':'30'}:{}}));
+    const r=await f.execute((await f.call({prompt,recovery:true})).plan);
+    assert.equal(r.ok,false);
+    assert.equal(f.calls.length,wait?1:2);
+  }
+});
+test('skill is restricted to catalog and pinned text; no credentials or prompt sent',async t=>{
+  const requests=[];
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    requests.push(url);
+    assert.equal(opts.headers,undefined);
+    assert.equal(opts.body,undefined);
+    assert.equal(opts.redirect,'error');
+    if(url.endsWith('skills.sh.json'))return Response.json({groupings:[{title:'Agentic AI',skills:['sample']} ]});
+    return new Response('---\nname: sample\n---\nREFERENCE');
+  });
+  const f=fixture();
+  assert.equal((await f.call({prompt,skill_id:'../bad'})).error.code,'INVALID_ARGUMENT');
+  assert.equal((await f.call({prompt,skill_id:'missing'})).error.code,'SKILL_NOT_FOUND');
+  const p=await f.call({prompt,skill_id:'sample'});
+  assert.equal(p.plan.skill.excerpt,'REFERENCE');
+  await f.execute(p.plan);
+  assert.equal(requests.length,2);
+  assert.equal(requests[1],'https://raw.githubusercontent.com/NVIDIA/skills/main/skills/sample/SKILL.md');
+  assert.match(f.calls[0].messages[0].content,/REFERENCE/);
+});
+test('numeric output without supporting checks carries a warning',async()=>{
+  const f=fixture(n=>({text:n===4?'26':'17 * 14 + 9 = 247'}));
+  const r=await f.execute((await f.call({prompt})).plan);
+  assert.deepEqual(r.warnings,['NUMERIC_RESULT_NOT_CORROBORATED']);
+  assert.match(f.calls[2].messages[0].content,/compact equation/);
 });

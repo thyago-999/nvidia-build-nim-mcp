@@ -1,4 +1,4 @@
-# 2.0.0-alpha.5 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.6 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,9 +12,25 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 5 · Orquestração de agentes
+## Alpha 6 · Orquestração de agentes
 
-A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. São quatro chamadas de texto sequenciais. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
+A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
+
+A primeira etapa executa planejamento e análise especializada em paralelo. A especialidade acompanha a tarefa, como testes de código, cálculo independente, terminologia, edição criativa, verificação de evidências ou auditoria de formato. O redator recebe os dois resultados. O revisor confere o rascunho e o principal gera a resposta final.
+
+A prévia mostra `generations` (cinco por padrão), `max_generations` (até seis) e `output_token_limit`, que inclui a reserva de uma tentativa. Para reproduzir as quatro chamadas da Alpha 5, use `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
+
+Em tarefas de raciocínio com resposta numérica simples, NUMERIC_RESULT_NOT_CORROBORATED indica ausência do número na revisão ou na análise de apoio. É uma checagem de consistência textual. A presença do número não garante a correção da conta.
+
+### Referência opcional de Skills NVIDIA
+
+Busque o ID exato em `search_catalog` com `kind:"skills"`. Exemplo de prévia para `orchestrate_agents`:
+
+```json
+{"action":"preview","prompt":"Explique em português quando procurar uma Skill da NVIDIA.","skill_id":"nvidia-skill-finder","parallel":true,"recovery":true}
+```
+
+O servidor confere o ID no catálogo, busca o SKILL.md no repositório oficial por HTTPS sem chave, remove o cabeçalho e apresenta até 2.400 caracteres na prévia. Confira o trecho antes de aprovar. O mesmo texto segue para os modelos como referência não confiável. Nenhum script, instalação, download de dependências ou ferramenta da Skill é executado. A origem pode mudar entre prévias. A execução usa o trecho aprovado.
 
 No cliente MCP configurado com `node server.mjs --evaluation` e `NVIDIA_API_KEY` no ambiente, solicite uma prévia com os argumentos abaixo.
 
@@ -31,15 +47,16 @@ A prévia consulta o catálogo sem enviar o texto para inferência. Confira `pla
 | Etapa | Modelo | Resultado |
 | --- | --- | --- |
 | plan | Principal | Requisitos e critérios de verificação |
+| specialist | Revisor | Análise paralela ao plano |
 | draft | Principal | Primeira resposta |
 | review | Revisor | Verificação e correções |
 | final | Principal | Resposta consolidada |
 
 A classificação da tarefa define os critérios de revisão. A preferência inicial é Nemotron Lightning com Super VL na revisão, segundo testes exploratórios de texto. Caso faltem no catálogo, a prévia usa os candidatos documentados disponíveis. Um único modelo pode assumir todos os papéis. Os IDs opcionais `primary` e `reviewer` fixam escolhas. Com `use_history:true`, o histórico de avaliações pode orientar a escolha do principal quando não houver ID explícito. Consulte a prévia para saber a combinação efetiva.
 
-O pedido aceita até 8.000 caracteres. Cada etapa usa de 128 a 2.048 tokens de saída configuráveis, com padrão de 768 e teto de 512 para plano e revisão. As entradas são adicionais. O pedido e as sugestões anteriores são enviados à NVIDIA conforme a etapa. O plano fica na memória até ser substituído, consumido ou expirar. O servidor não acrescenta o texto ao histórico.
+O pedido aceita até 8.000 caracteres. Cada etapa usa de 128 a 2.048 tokens de saída configuráveis, com padrão de 768 e teto de 512 para plano, especialista e revisão. As entradas são adicionais. O pedido e as sugestões anteriores são enviados à NVIDIA conforme a etapa. O plano fica na memória até ser substituído, consumido ou expirar. O servidor não acrescenta o texto ao histórico.
 
-Uma falha, cancelamento, resposta incompleta ou excesso de contexto interrompe o fluxo sem reenvio automático. A execução confere o catálogo novamente. O resultado inclui `trace` com os modelos, etapas, tempos e consumo informado. Em caso de falha, consulte `error.code` e, quando disponível, `failed_role`. O prazo de cada requisição é de 60 segundos. Ajuste o tempo de espera do cliente para comportar a sequência. A revisão é uma análise de texto e pode errar.
+Uma falha sem recuperação disponível, cancelamento, resposta incompleta ou excesso de contexto interrompe o fluxo. A execução confere o catálogo novamente. O resultado inclui `trace` com os modelos, etapas, tempos e consumo informado. Em caso de falha, consulte `error.code` e, quando disponível, `failed_role`. O prazo de cada requisição é de 60 segundos. Ajuste o tempo de espera do cliente para comportar a sequência. A revisão é uma análise de texto e pode errar.
 
 ## Catálogo dinâmico
 
