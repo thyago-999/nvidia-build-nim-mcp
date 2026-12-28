@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 alfa · Guia de avaliação local e demonstração offline](docs/evaluation.md)
+[2.0 Alfa 2 · Guia de avaliação local e demonstração offline](docs/evaluation.md)
 
 **Português (Brasil)** · [English](README.md) · [Relatar erro](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Sugerir melhoria](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 
@@ -63,7 +63,7 @@ Para imagens, use `select_model` com `{"with_images":true}` e forneça `images` 
 
 - Até 24.000 caracteres por prompt e quatro imagens de até 1 MiB cada.
 - Saída padrão de 1.024 tokens, máximo de 4.096. O modelo Nemotron Lightning do exemplo usa `reasoning_budget=0` por padrão.
-- Cada requisição remota tem prazo de 60 segundos. O servidor não repete inferências automaticamente. Uma chamada interrompida pode já ter consumido cota.
+- O prazo padrão é 60 segundos. A avaliação opcional aceita limites por modelo. O servidor não repete inferências automaticamente. Uma chamada interrompida pode já ter consumido cota.
 - O controle local do MCP admite até 12 chamadas de ferramenta por minuto e duas simultâneas por processo. A comparação executa chamadas em sequência.
 - Uso de tokens somente quando informado pela NVIDIA. O tempo inclui rede. Preço, saldo, gratuidade e qualidade não são estimados. O uso pelo ChatGPT ainda envolve processamento do ChatGPT.
 

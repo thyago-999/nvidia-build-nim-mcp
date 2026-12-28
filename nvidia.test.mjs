@@ -11,7 +11,7 @@ function mock(handler = () => Response.json(completion)) {
 }
 test('catalog pagination and unknown capabilities', async () => {
   const { client } = mock(); const r = await client.execute('list_models', { limit: 2 });
-  assert.equal(r.total, 5); assert.equal(r.next_offset, 2); assert.equal(r.models.length, 2);
+  assert.equal(r.total, catalog.data.length); assert.equal(r.next_offset, 2); assert.equal(r.models.length, 2);
   const u = await client.execute('list_models', { query: 'embedding' });
   assert.equal(u.models[0].chat_documented, false); assert.equal(u.models[0].context_window, null);
 });

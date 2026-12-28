@@ -12,11 +12,14 @@ const id = { type: 'string', maxLength: 36 };
 const budget = { type: 'integer', minimum: 2, maximum: 9 };
 export const tools = [
   { name: 'evaluate_models',
-    description: 'Preview one PT-BR task per batch (J: receipts, C: cents, L: accounting). No inference on preview. Only after user approval, execute the exact plan once with its ID and both caps. Live runs use NVIDIA quota.',
+    description: 'Use diagnose for catalog only. Preview one PT-BR task per batch (J: receipts, C: cents, L: accounting). No inference on preview. Only after user approval, execute the exact plan once with its ID and both caps. Live runs use NVIDIA quota.',
     inputSchema: object({
-      action: { type: 'string', enum: ['preview','execute'], default: 'preview' },
+      action: { type: 'string', enum: ['preview','execute','diagnose'], default: 'preview' },
       models: list(Object.keys(REGISTRY), 2), cases: list([...cases.keys()], 1),
       max_tokens: { type: 'integer', minimum: 1, maximum: 512, default: 128 },
+      concurrency: { type: 'integer', minimum: 1, maximum: 2, default: 1 },
+      timeouts_ms: { type: 'object', maxProperties: 3, propertyNames: { enum: Object.keys(REGISTRY) },
+        additionalProperties: { type: 'integer', minimum: 1000, maximum: 180000 } },
       plan_id: id, confirm: { type: 'boolean' }, max_generations: budget,
       max_output_tokens: { type: 'integer', minimum: 2, maximum: 4608 }
     }, []) },
@@ -37,32 +40,50 @@ async function run(client, plan, signal) {
     if (!check.ok) stopped = check.error.code;
     else if (check.candidates.length !== plan.models.length) stopped = 'MODEL_NOT_LISTED';
   }
+  const failures = new Map();
+  const blocked = new Map();
+  async function attempt(row) {
+    const { model, case_id } = row;
+    const start = performance.now();
+    const response = await client.execute('query_model', {
+      model, prompt: cases.get(case_id).prompt, temperature: 0, max_tokens: plan.max_tokens
+    });
+    row.elapsed_ms = response.elapsed_ms ?? Math.round(performance.now() - start);
+    row.usage = response.usage ?? null;
+    if (response.response_complete) {
+      Object.assign(row, grade(cases.get(case_id), response.content));
+    } else if (response.inference_verified !== undefined) {
+      row.status = response.truncated ? 'truncated' : 'incomplete';
+    } else {
+      const code = response.error?.code ?? 'UPSTREAM_ERROR';
+      Object.assign(row, { status: 'error', code });
+      if (code === 'MODEL_OR_ENDPOINT_UNAVAILABLE' || code === 'MODEL_VALIDATION_FAILED') {
+        blocked.set(model, code);
+        return;
+      }
+      if (code === 'TIMEOUT') {
+        failures.set(model, (failures.get(model) ?? 0) + 1);
+        return;
+      }
+      stopped ??= code;
+    }
+    failures.delete(model);
+  }
+  // Bounded waves preserve ordering. Never schedule another wave after a global error.
   for (const case_id of plan.cases) {
-    const test = cases.get(case_id);
-    for (const model of plan.models) {
-      const row = { case_id, model };
-      rows.push(row);
+    for (let i = 0; i < plan.models.length; i += plan.concurrency) {
+      const wave = plan.models.slice(i, i + plan.concurrency).map(model => ({ case_id, model }));
+      rows.push(...wave);
       if (signal?.aborted) stopped = 'CANCELLED';
-      if (stopped) {
-        Object.assign(row, { status: 'skipped', code: stopped });
-        continue;
-      }
-      const response = await client.execute('query_model', {
-        model, prompt: test.prompt, temperature: 0, max_tokens: plan.max_tokens
-      });
-      row.elapsed_ms = response.elapsed_ms ?? null;
-      row.usage = response.usage ?? null;
-      if (response.response_complete) Object.assign(row, grade(test, response.content));
-      else if (response.inference_verified !== undefined) {
-        row.status = response.truncated ? 'truncated' : 'incomplete';
-      } else {
-        stopped = response.error?.code ?? 'UPSTREAM_ERROR';
-        Object.assign(row, { status: 'error', code: stopped });
-      }
+      await Promise.all(wave.map(row => {
+        const code = stopped || blocked.get(row.model) || (failures.get(row.model) >= 2 && 'TIMEOUT_LIMIT');
+        if (code) Object.assign(row, { status: 'skipped', code });
+        else return attempt(row);
+      }));
     }
   }
   const summary = summarize(plan, rows);
-  return { ok: true, report_id: randomUUID(), schema_version: 1, plan, rows, summary,
+  return { ok: true, report_id: randomUUID(), schema_version: 2, plan, rows, summary,
     partial: summary.some(r => r.complete !== r.planned), stopped };
 }
 
@@ -77,6 +98,18 @@ export function createEvaluation(client, now = Date.now) {
     }
     if (name !== 'evaluate_models') return error('UNKNOWN_TOOL');
     if (busy) return error('BUSY');
+    if (a.action === 'diagnose') {
+      if (!only(a, ['action','models']) ||
+          !validList(a.models, 2, m => typeof m === 'string' && Object.hasOwn(REGISTRY,m))) {
+        return error('INVALID_ARGUMENT');
+      }
+      const check = await client.execute('select_model', { preferred_models: a.models });
+      if (!check.ok && check.error.code !== 'NO_VERIFIED_CANDIDATE') return error(check.error.code);
+      return { ok: true, checked_at: new Date(now()).toISOString(), inference_verified: false,
+        models: a.models.map(model => ({ model, listed: check.candidates?.includes(model) ?? false,
+          documentation: REGISTRY[model].source,
+          last_batch: last?.summary.find(row => row.model === model) ?? null })) };
+    }
     if (a.action === 'execute') {
       if (!pending || pending.plan_id !== a.plan_id || now() >= pending.expires_at_ms) return error('INVALID_PLAN');
       const plan = pending;
@@ -86,21 +119,26 @@ export function createEvaluation(client, now = Date.now) {
           a.max_output_tokens !== plan.output_token_limit) return error('CONFIRMATION_MISMATCH');
       busy = true;
       try {
-        last = await run(client.forBatch(signal), plan, signal);
+        last = await run(client.forBatch(signal, plan.timeouts_ms), plan, signal);
         return structuredClone(last);
       } finally { busy = false; }
     }
-    const { action = 'preview', models, cases: ids, max_tokens = 128 } = a;
+    const { action = 'preview', models, cases: ids, max_tokens = 128, concurrency = 1, timeouts_ms = {} } = a;
     pending = undefined;
-    if (action !== 'preview' || !only(a, ['action','models','cases','max_tokens']) ||
+    if (action !== 'preview' || !only(a, ['action','models','cases','max_tokens','concurrency','timeouts_ms']) ||
         !validList(models, 2, m => typeof m === 'string' && Object.hasOwn(REGISTRY, m)) ||
         !validList(ids, 1, c => cases.has(c)) ||
+        ![1,2].includes(concurrency) || !timeouts_ms || typeof timeouts_ms !== 'object' ||
+        Array.isArray(timeouts_ms) || Object.entries(timeouts_ms).some(([m, ms]) =>
+          !models.includes(m) || !Number.isInteger(ms) || ms < 1000 || ms > 180000) ||
         !Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 512) return error('INVALID_ARGUMENT');
     if (new Set(ids.map(c => cases.get(c).validator)).size > 1) return error('MIXED_TASKS');
     const generations = models.length * ids.length;
     const issued = now();
     pending = { plan_id: randomUUID(), created_at: new Date(issued).toISOString(), expires_at_ms: issued + 300000,
       suite: suite.locale, version: suite.version, models: [...models], cases: [...ids], max_tokens,
+      concurrency, timeouts_ms: Object.fromEntries(models.map(m => [m, timeouts_ms[m] ?? 60000])),
+      thinking_disabled: models.filter(m => REGISTRY[m].thinkingSwitch),
       temperature: 0, generations, output_token_limit: generations * max_tokens,
       reasoning_budget_by_model: models.map(m => REGISTRY[m].reasoningBudget ? 0 : null) };
     return { ok: true, preview: true, plan: structuredClone(pending),

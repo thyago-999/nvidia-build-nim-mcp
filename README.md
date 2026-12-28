@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 alpha · Local evaluation guide and offline demo](docs/evaluation.md)
+[2.0 Alpha 2 · Local evaluation guide and offline demo](docs/evaluation.md)
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
 
@@ -71,7 +71,7 @@ Check each entry in `results`. A successful request can still contain incomplete
 
 - Up to 24,000 prompt characters and 4,096 output tokens. Default output is 1,024 tokens.
 - Use `select_model` with `{"with_images":true}` for image input. Supply up to four PNG, JPEG or WebP base64 data URIs in the images array, up to 1 MiB each. Remote image URLs are not fetched.
-- Up to 12 tool calls per minute and two concurrent calls per local process. Each remote request has a 60-second timeout. No automatic inference retries.
+- Up to 12 tool calls per minute and two concurrent calls per local process. Remote requests default to 60 seconds. The opt-in evaluator supports per-model timeouts. No automatic inference retries.
 - Inference goes to NVIDIA. Your client may also process the content. Use synthetic examples for testing.
 - For a private HTTPS deployment, see [deployment notes](docs/hosting.md) and [security guidance](SECURITY.md). The hosted adapter requires your own authentication and storage.
 

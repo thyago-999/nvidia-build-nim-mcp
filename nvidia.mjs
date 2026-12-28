@@ -5,6 +5,9 @@ export const REGISTRY = Object.freeze({__proto__: null,
   'nvidia/nemotron-3.5-lightning-30b-a3b': { images: false, reasoningBudget: true, source: DOC + 'nvidia-nemotron-3-5-lightning-30b-a3b-infer' },
   'minimaxai/minimax-m3.1-flash': { images: true, source: DOC + 'minimaxai-minimax-m3-1-flash-infer' },
   'stepfun-ai/step-5-preview': { images: true, source: DOC + 'stepfun-ai-step-5-preview-infer' },
+  'nvidia/nemotron-3.5-bolt-e4b': { images: false, thinkingSwitch: true, source: 'https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b' },
+  'nvidia/nemotron-3.5-super-vl-120b-a12b': { images: true, thinkingSwitch: true, source: 'https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b' },
+  'nvidia/nemotron-3-ultra-550b-a55b': { images: false, reasoningBudget: true, source: DOC + 'nvidia-nemotron-3-ultra-550b-a55b-infer' },
   'qwen/qwen3.5-122b-a10b': { images: true, source: DOC + 'qwen-qwen3-5-122b-a10b-infer' },
 });
 export class ToolError extends Error {
@@ -76,7 +79,8 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     if (batch?.signal?.aborted) fail('CANCELLED', 'Avaliação cancelada.');
     const cancel = () => controller.abort();
     batch?.signal?.addEventListener('abort', cancel, { once: true });
-    const timer = setTimeout(() => controller.abort(), LIMITS.timeoutMs);
+    const timeout = (body && batch?.timeouts?.[body.model]) || LIMITS.timeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await fetchImpl(BASE_URL + path, {
         // The deployed Workers compatibility settings support manual/follow only.
@@ -107,7 +111,7 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     } catch (e) {
       if (batch?.signal?.aborted) fail('CANCELLED', 'Avaliação cancelada.');
       if (e instanceof ToolError) throw e;
-      if (controller.signal.aborted) fail('TIMEOUT', 'A chamada excedeu 60 segundos. Pode ter sido processada pela NVIDIA; não foi repetida.');
+      if (controller.signal.aborted) fail('TIMEOUT', `Tempo limite de ${timeout} ms atingido. A NVIDIA pode ter processado a chamada.`, { timeout_ms: timeout });
       fail('NETWORK_ERROR', 'Não foi possível concluir a conexão com a NVIDIA. Não houve nova tentativa automática.');
     } finally {
       clearTimeout(timer);
@@ -131,6 +135,7 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     // This NVIDIA model explicitly documents reasoning_budget. Default to the
     // economical mode, leaving the output budget for user-visible text.
     if (REGISTRY[model]?.reasoningBudget) body.reasoning_budget = args.reasoning_budget ?? 0;
+    if (batch && REGISTRY[model]?.thinkingSwitch) body.chat_template_kwargs = { enable_thinking: false };
     let response;
     try { response = await request('/chat/completions', body); }
     catch (error) {
@@ -209,12 +214,12 @@ export function createNvidiaClient(env = {}, fetchImpl = fetch, now = () => perf
     fail('UNKNOWN_TOOL', 'Ferramenta desconhecida.');
   }
   return {
-    forBatch(signal) { return createNvidiaClient(env, fetchImpl, now, { signal }); },
+    forBatch(signal, timeouts) { return createNvidiaClient(env, fetchImpl, now, { signal, timeouts }); },
     async execute(name, args) { try { return await execute(name, args); } catch (e) { return errorResult(e); } } };
 }
 const schema = properties => ({ type: 'object', properties, additionalProperties: false });
 const model = { type: 'string', minLength: 1, maxLength: 160, description: 'ID exato do catálogo NVIDIA.' };
-const chat = { prompt: { type: 'string', minLength: 1, maxLength: LIMITS.promptChars }, max_tokens: { type: 'integer', minimum: 1, maximum: LIMITS.maxTokens, default: 1024 }, reasoning_budget: { type: 'integer', minimum: 0, maximum: LIMITS.maxTokens, description: 'Somente em nvidia/nemotron-3.5-lightning-30b-a3b. Padrão econômico 0. Não pode exceder max_tokens; aumente apenas quando desejar reservar tokens para raciocínio.' }, temperature: { type: 'number', minimum: 0, maximum: 1 }, images: { type: 'array', maxItems: LIMITS.images, items: { type: 'string' }, description: 'Somente data URIs base64 PNG/JPEG/WebP, até 1 MiB por imagem. Apenas modelos documentados para visão.' } };
+const chat = { prompt: { type: 'string', minLength: 1, maxLength: LIMITS.promptChars }, max_tokens: { type: 'integer', minimum: 1, maximum: LIMITS.maxTokens, default: 1024 }, reasoning_budget: { type: 'integer', minimum: 0, maximum: LIMITS.maxTokens, description: 'Somente nos modelos com reasoningBudget no registro. Padrão econômico 0. Não pode exceder max_tokens; aumente apenas quando desejar reservar tokens para raciocínio.' }, temperature: { type: 'number', minimum: 0, maximum: 1 }, images: { type: 'array', maxItems: LIMITS.images, items: { type: 'string' }, description: 'Somente data URIs base64 PNG/JPEG/WebP, até 1 MiB por imagem. Apenas modelos documentados para visão.' } };
 const annotate = { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 export const TOOLS = [
   { name: 'list_models', description: 'Lista o catálogo NVIDIA atual. Listagem não garante inferência. Não fornece preços inventados.', inputSchema: schema({ query: { type: 'string', maxLength: 100 }, offset: { type: 'integer', minimum: 0, default: 0 }, limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }) },
@@ -236,8 +241,8 @@ export async function handleMcp(request, env, fetchImpl = fetch, evaluation = nu
   if (rpc.id === undefined && rpc.method.startsWith('notifications/')) return new Response(null, { status: 202, headers });
   if (rpc.id === undefined || rpc.id === null) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request id required.' } }, 400);
   const result = value => json({ jsonrpc: '2.0', id: rpc.id, result: value });
-  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.1' : '1.0.3' } });
-  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.1' : '1.0.3' } });
+  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.2' : '1.0.3' } });
+  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.2' : '1.0.3' } });
   if (rpc.method === 'ping') return result({});
   if (rpc.method === 'tools/list') return result({ tools: evaluation ? [...TOOLS, ...evaluation.tools] : TOOLS });
   if (rpc.method !== 'tools/call') return json({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found.' } });

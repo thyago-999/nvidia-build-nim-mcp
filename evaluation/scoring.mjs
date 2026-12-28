@@ -37,8 +37,17 @@ export function summarize(plan, rows) {
     const complete = samples.filter(r => ['correct','wrong','invalid_format'].includes(r.status));
     const times = complete.map(r => r.elapsed_ms).filter(Number.isFinite);
     const totals = samples.map(r => r.usage?.total_tokens).filter(Number.isSafeInteger);
-    return { model, planned: plan.cases.length, complete: complete.length,
-      correct: complete.filter(r => r.status === 'correct').length,
+    const attempted = samples.filter(r => r.status !== 'skipped').length;
+    const responses = samples.filter(r => !['skipped','error'].includes(r.status)).length;
+    const correct = complete.filter(r => r.status === 'correct').length;
+    return { model, attempted, responses, planned: plan.cases.length, complete: complete.length,
+      correct, accuracy: complete.length ? correct / complete.length : null,
+      availability: attempted ? responses / attempted : null,
+      coverage: complete.length / plan.cases.length,
+      timeouts: samples.filter(r => r.code === 'TIMEOUT' && r.status === 'error').length,
+      skipped: samples.length - attempted,
+      truncated: samples.filter(r => r.status === 'truncated').length,
+      error_codes: [...new Set(samples.filter(r => r.status === 'error').map(r => r.code))],
       median_ms: median(times), timed_samples: times.length,
       reported_tokens: totals.length ? totals.reduce((a,b) => a+b, 0) : null,
       token_samples: totals.length };
@@ -51,6 +60,11 @@ export function recommend({ summary, plan }) {
   const reason = ranked.some(r => r.complete !== r.planned) ? 'incomplete_pairs'
     : plan.cases.length < 3 ? 'too_few_cases'
     : ranked[0].correct === ranked[1].correct ? 'tie' : 'most_exact_matches';
-  return { model: reason === 'most_exact_matches' ? ranked[0].model : null,
+  // A poor response and a missing observation are different outcomes.
+  const order = metric => summary.filter(s => s[metric] !== null)
+    .sort((a,b) => b[metric] - a[metric])
+    .map(s => ({ model:s.model, value:s[metric], samples:metric === 'accuracy' ? s.complete : s.attempted }));
+  return { by_accuracy:order('accuracy'), by_availability:order('availability'),
+    model: reason === 'most_exact_matches' ? ranked[0].model : null,
     reason, exploratory: true, cases: plan.cases.length, summary };
 }
