@@ -269,3 +269,13 @@ test('check early empty compound results only for Python',async()=>{
   assert.equal(r.review.status,'revised');
   assert.equal((await economyFixture(snippet).ask()).review.status,'skipped');
 });
+test('targeted rewrite refuses changed entry point and keeps warning',async()=>{
+  const src='def f(xs):\n    if not xs: return [], []\n    return xs, xs';
+  for(const bad of ['KEEP','def g(xs): return xs, xs']){
+    const r=await economyFixture(src,bad).ask({prompt:'Python function'});
+    assert.equal(r.content,src);
+    assert.ok(r.warning);
+  }
+  const r=await economyFixture(src,'def f(xs): return xs, xs').ask({prompt:'Python function'});
+  assert.equal(r.review.status,'revised');
+});
