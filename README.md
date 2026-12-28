@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alpha 8 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
+[2.0 Alpha 9 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
 [Claude Code / Claude Desktop · Windows](docs/claude.md)
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)

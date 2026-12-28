@@ -21,7 +21,7 @@ function fixture(custom,ids=[lead,second]){
       finish_reason:outcome?.end??'stop'}],usage:{total_tokens:50}});
   });
   const engine=createEvaluation(client,()=>time);
-  const call=(args,signal)=>engine.execute('orchestrate_agents',args.action==='execute'?args:{parallel:false,recovery:false,evaluate:false,consensus:false,...args},signal);
+  const call=(args,signal)=>engine.execute('orchestrate_agents',args.action==='execute'?args:{parallel:false,recovery:false,complexity:'complex',evaluate:false,consensus:false,...args},signal);
   const execute=(plan,signal)=>call({action:'execute',plan_id:plan.plan_id,confirm:true},signal);
   return {calls,call,execute,read:()=>reads,expire:()=>time=300000};
 }
@@ -103,8 +103,8 @@ test('default pair for coding and explicit overrides',async()=>{
   const {plan}=await f.call({prompt:'Debug Python',max_tokens:256});
   assert.equal(plan.task,'coding');
   assert.equal(plan.output_token_limit,1024);
-  assert.equal(plan.steps[0].model,lead);
-  assert.equal(plan.steps[2].model,'nvidia/nemotron-3.5-super-vl-120b-a12b');
+  assert.equal(plan.steps[2].model,lead);
+  assert.equal(plan.steps[0].model,'nvidia/nemotron-3.5-super-vl-120b-a12b');
   await f.execute(plan);
   assert.match(f.calls[2].messages[0].content,/edge cases/);
   const p=await f.call({prompt,primary:second,reviewer:lead});

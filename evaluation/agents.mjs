@@ -1,3 +1,4 @@
+import {complexityOf,needsRevision,revise} from './adaptive.mjs';
 import { assess } from './quality.mjs';
 import { randomUUID } from 'node:crypto';
 import { REGISTRY, LIMITS, readBounded } from '../nvidia.mjs';
@@ -25,7 +26,8 @@ const model = {type:'string',enum:Object.keys(REGISTRY)};
 const properties = {
   action:{type:'string',enum:['preview','execute'],default:'preview'},
   prompt:{type:'string',minLength:1,maxLength:8000},
-  evaluate:{type:'boolean',default:true}, consensus:{type:'boolean',default:true}, parallel:{type:'boolean',default:true}, recovery:{type:'boolean',default:true},
+  complexity:{type:'string',enum:['auto','simple','standard','complex'],default:'auto'},
+  autocorrect:{type:'boolean',default:true}, evaluate:{type:'boolean',default:true}, consensus:{type:'boolean',default:true}, parallel:{type:'boolean',default:true}, recovery:{type:'boolean',default:true},
   skill_id:{type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$'},
   primary:model, reviewer:model, use_history:{type:'boolean',default:true},
   max_tokens:{type:'integer',minimum:128,maximum:2048,default:768},
@@ -33,7 +35,7 @@ const properties = {
 };
 export const agentTool = {
   name:'orchestrate_agents',
-  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Default parallel specialist and planner. Alpha 8 defaults to two independent votes and a semantic and quality assessment. Up to eight generations plus one recovery. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
+  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Alpha 9 adapts the team to complexity. Two independent votes, automatic assessment, one conditional correction with reassessment, and one recovery. Maximum 11 generations. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
   inputSchema:{type:'object',properties,additionalProperties:false}
 };
 const fail = code => ({ok:false,error:{code}});
@@ -169,24 +171,35 @@ async function run(client,{plan,prompt},signal) {
       }
       if (r.role.startsWith('vote_')) { votes.push(r); continue; }
       if (r.role==='final') {
-        const numeric=plan.task==='reasoning' && /^[-+]?\d+(?:[.,]\d+)?$/.test(r.content.trim());
-        const consensus=agreement(plan,votes,r.content);
+        let consensus=agreement(plan,votes,r.content);
         const warnings=[];
         const judge=plan.steps.find(s=>s.role==='assess');
-        const evaluation=judge?await assess(batch,judge,prompt,votes,r.content,consensus,signal,elapsed,trace):null;
+        let evaluation=judge?await assess(batch,judge,prompt,votes,r.content,consensus,signal,elapsed,trace):null;
+        const revision=await revise({batch,plan,prompt,votes,answer:r.content,evaluation,signal,elapsed,trace,agreement});
+        if(signal?.aborted) return stop('CANCELLED','final');
+        if(revision.report.status==='accepted'){
+          r.content=revision.content;
+          r.model=revision.model;
+          evaluation=revision.evaluation;
+          consensus=revision.consensus;
+        }
+        if(revision.report.status==='kept_original') warnings.push('REVISION_NOT_APPLIED');
         if(evaluation && !evaluation.quality) warnings.push('QUALITY_UNAVAILABLE');
         if(evaluation?.semantic==='contradictory') warnings.push('SEMANTIC_CONFLICT');
-        if(evaluation?.quality?.score<60 && evaluation.quality) warnings.push('LOW_ESTIMATED_QUALITY');
+        if(needsRevision(evaluation)) warnings.push('LOW_ESTIMATED_QUALITY');
         if(plan.consensus && consensus.status!=='exact_match') warnings.push('NO_EXACT_CONSENSUS');
+        const numeric=plan.task==='reasoning' && /^[-+]?\d+(?:[.,]\d+)?$/.test(r.content.trim());
         if(numeric) {
           const value=Number(r.content.trim().replace(',','.'));
           const corroborates=text=>(text?.match(/[-+]?\d+(?:[.,]\d+)?/g)??[])
             .some(x=>Number(x.replace(',','.'))===value);
-          if(!corroborates(notes.review) || !corroborates(notes.specialist??notes.draft))
+          const supported=notes.review ? corroborates(notes.review)&&corroborates(notes.specialist??notes.draft)
+            : votes.length===2 && votes.every(v=>corroborates(v.content));
+          if(!supported)
             warnings.push('NUMERIC_RESULT_NOT_CORROBORATED');
         }
         return {ok:true,task:plan.task,content:r.content,model:r.model,warnings,consensus,evaluation,
-          trace,recovered,elapsed_ms:elapsed(),skill_id:plan.skill?.id??null,response_complete:true};
+          correction:revision.report,complexity:plan.complexity,trace,recovered,elapsed_ms:elapsed(),skill_id:plan.skill?.id??null,response_complete:true};
       }
       notes[r.role]=r.content;
     }
@@ -217,17 +230,17 @@ export function createAgents(client,store,now,search) {
               agreement:result.consensus?.status??null,
               ...(role==='final'?{semantic:result.evaluation?.semantic??null,
                 score:result.evaluation?.quality?.score??null,rubric:result.evaluation?.quality?.rubric??null,
-                duration_ms:result.elapsed_ms??null}: {})
+                complexity:job.plan.complexity.level,correction:result.correction?.status??null,before:result.correction?.before??null,duration_ms:result.elapsed_ms??null}: {})
             }));
           if(events.length) store.recordAgents(events);
           if(store.list().warning) result.memory_warning=store.list().warning;
         }
         return result;
       }
-      const {action='preview',prompt,primary,reviewer,max_tokens=768,use_history=true,evaluate=true,consensus=true,parallel=true,recovery=true,skill_id}=a;
-      if (!only(a,['action','prompt','primary','reviewer','max_tokens','use_history','evaluate','consensus','parallel','recovery','skill_id']) ||
+      const {action='preview',prompt,primary,reviewer,max_tokens=768,use_history=true,complexity='auto',autocorrect=true,evaluate=true,consensus=true,parallel=true,recovery=true,skill_id}=a;
+      if (!only(a,['action','prompt','primary','reviewer','max_tokens','use_history','complexity','autocorrect','evaluate','consensus','parallel','recovery','skill_id']) ||
           action!=='preview' || typeof prompt!=='string'||!prompt.trim()||prompt.length>8000 ||
-          typeof evaluate!=='boolean'||typeof consensus!=='boolean'||typeof parallel!=='boolean'||typeof recovery!=='boolean'||
+          typeof autocorrect!=='boolean'||!properties.complexity.enum.includes(complexity)||typeof evaluate!=='boolean'||typeof consensus!=='boolean'||typeof parallel!=='boolean'||typeof recovery!=='boolean'||
           (skill_id!==undefined && (typeof skill_id!=='string'||!new RegExp(properties.skill_id.pattern).test(skill_id)))||
           typeof use_history!=='boolean'||!Number.isInteger(max_tokens)||max_tokens<128||max_tokens>2048 ||
           [primary,reviewer].some(m=>m!==undefined && (typeof m!=='string'||!Object.hasOwn(REGISTRY,m))))
@@ -241,19 +254,23 @@ export function createAgents(client,store,now,search) {
       const eligible=ranking.filter(r=>r.attempts>=2 && r.completed>0);
       const measured=eligible.length && ranking.filter(r=>r.attempts>=2).length>=2 &&
         selection.basis!=='latest_complete_task_benchmark'?eligible[0].model:null;
-      const lead=primary??measured??(useDefault?defaultLead:ids[0]);
+      const profile=complexityOf(prompt,selection.task,complexity,!!skill_id);
+      const heavy=profile.level==='complex' && ids.includes(defaultReviewer) && selection.basis!=='latest_complete_task_benchmark';
+      const preferred=primary??measured??(heavy?defaultReviewer:useDefault?defaultLead:ids[0]);
+      const lead=!primary && consensus && preferred===reviewer ? ids.find(m=>m!==reviewer)??preferred : preferred;
       const other=reviewer??eligible.find(r=>r.model!==lead)?.model??
         (ids.includes(defaultReviewer) && lead!==defaultReviewer
-        ? defaultReviewer : ids.find(m=>m!==lead)??lead);
+        ? defaultReviewer : useDefault && lead!==defaultLead ? defaultLead : ids.find(m=>m!==lead)??lead);
       if (![lead,other].every(m=>ids.includes(m))) return fail('MODEL_NOT_LISTED');
       if(consensus && lead===other) return fail('CONSENSUS_REQUIRES_TWO_MODELS');
       const ref=skill_id?await loadSkill(skill_id,search,signal):null;
       if(ref && !ref.ok) return ref;
-      const rolesInOrder=Object.keys(roles);
-      if(parallel) rolesInOrder.splice(1,0,'specialist');
-      const steps=rolesInOrder.map(role=>({
+      const rolesInOrder=profile.level==='simple'?['final']:profile.level==='standard'?['draft','review','final']:Object.keys(roles);
+      const specialist=parallel && profile.level==='complex';
+      if(specialist) rolesInOrder.splice(1,0,'specialist');
+      const steps=rolesInOrder.map((role,i)=>({
         role,model:['review','specialist'].includes(role)?other:lead,
-        wave:role==='specialist'?1:Object.keys(roles).indexOf(role)+1,
+        wave:1+i-(specialist && i>0?1:0),
         max_tokens:['plan','review','specialist'].includes(role)?Math.min(max_tokens,512):max_tokens
       }));
       if(consensus) {
@@ -263,11 +280,15 @@ export function createAgents(client,store,now,search) {
       }
       if(evaluate) steps.push({role:'assess',model:other,wave:steps.at(-1).wave+1,max_tokens:Math.min(256,max_tokens)});
       const reserve=recovery && lead!==other?1:0;
-      const plan={plan_id:randomUUID(),expires_at_ms:now()+300000,task:selection.task,
-        evaluate,consensus,ranking,basis:primary?'explicit':measured?'agent_performance':useDefault?'preferred_lead':selection.basis,steps,
-        parallel,specialist:parallel?expertise[selection.task]:null,skill:ref?.skill,
-        recovery:!!reserve,generations:steps.length,max_generations:steps.length+reserve,
-        output_token_limit:steps.reduce((sum,s)=>sum+s.max_tokens,reserve*max_tokens)};
+      const conditional_steps=evaluate && autocorrect?[
+        {role:'correct',model:lead,max_tokens,wave:steps.at(-1).wave+1},
+        {role:'reassess',model:other,max_tokens:Math.min(max_tokens,256),wave:steps.at(-1).wave+2}
+      ]:[];
+      const plan={complexity:profile,autocorrect:!!conditional_steps.length,conditional_steps,plan_id:randomUUID(),expires_at_ms:now()+300000,task:selection.task,
+        evaluate,consensus,ranking,basis:primary?'explicit':lead!==preferred?'reviewer_constraint':measured?'agent_performance':heavy?'complexity':useDefault?'preferred_lead':selection.basis,steps,
+        parallel,specialist:specialist?expertise[selection.task]:null,skill:ref?.skill,
+        recovery:!!reserve,generations:steps.length,max_generations:steps.length+reserve+conditional_steps.length,
+        output_token_limit:[...steps,...conditional_steps].reduce((sum,s)=>sum+s.max_tokens,reserve*max_tokens)};
       pending={plan,prompt};
       timer=setTimeout(discard,300000);
       timer.unref();

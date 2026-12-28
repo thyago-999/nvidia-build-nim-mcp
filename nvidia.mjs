@@ -242,8 +242,8 @@ export async function handleMcp(request, env, fetchImpl = fetch, evaluation = nu
   if (rpc.id === undefined && rpc.method.startsWith('notifications/')) return new Response(null, { status: 202, headers });
   if (rpc.id === undefined || rpc.id === null) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request id required.' } }, 400);
   const result = value => json({ jsonrpc: '2.0', id: rpc.id, result: value });
-  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: evaluation ? {tools:{},resources:{}} : {tools:{}}, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.8' : '1.0.3' } });
-  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: evaluation ? {tools:{},resources:{}} : {tools:{}}, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.8' : '1.0.3' } });
+  if (rpc.method === 'server/discover') return result({ supportedVersions: ['2026-07-28'], capabilities: evaluation ? {tools:{},resources:{}} : {tools:{}}, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.9' : '1.0.3' } });
+  if (rpc.method === 'initialize') return result({ protocolVersion: '2025-03-26', capabilities: evaluation ? {tools:{},resources:{}} : {tools:{}}, serverInfo: { name: 'nvidia-build-nim-mcp', version: evaluation ? '2.0.0-alpha.9' : '1.0.3' } });
   if(evaluation && rpc.method==='resources/list')return result({resources:[panelResource]});
   if(evaluation && rpc.method==='resources/templates/list')return result({resourceTemplates:[]});
   if(evaluation && rpc.method==='resources/read'){

@@ -15,10 +15,10 @@ export function history(file) {
           !(r[k]===null && ['median_ms','reported_tokens'].includes(k)))) throw Error('Invalid history');
     return {model:r.model,task:r.task,at:r.at,...Object.fromEntries(fields.map(k=>[k,r[k]]))};
   }
-  function cleanAgent({run,task,at,model,role,retry,elapsed_ms,complete,code,agreement,semantic,score,rubric,duration_ms}) {
+  function cleanAgent({run,task,at,model,role,retry,elapsed_ms,complete,code,agreement,semantic,score,rubric,duration_ms,complexity,correction,before}) {
     if(!Object.hasOwn(REGISTRY,model)||!Object.hasOwn(groups,task)||!Number.isSafeInteger(at)||
        !Number.isFinite(elapsed_ms)||elapsed_ms<0||typeof complete!=='boolean'||typeof retry!=='boolean'||
-       !/^[a-f0-9-]{36}$/.test(run)||!['plan','draft','specialist','review','final','vote_a','vote_b','assess'].includes(role)||
+       !/^[a-f0-9-]{36}$/.test(run)||!['plan','draft','specialist','review','final','vote_a','vote_b','assess','correct','reassess'].includes(role)||
        !(code===null||/^[A-Z_]{1,64}$/.test(code))||
        ![null,'disabled','exact_match','different_outputs','insufficient_models','final_differs'].includes(agreement))
       throw Error('Invalid agent history');
@@ -30,6 +30,11 @@ export function history(file) {
       const keys=['correctness','relevance','coverage','clarity'];
       if(score!==null&&keys.some(k=>!Number.isInteger(rubric?.[k])||rubric[k]<0||rubric[k]>4))throw Error('Invalid rubric');
       Object.assign(row,{semantic,score,duration_ms,rubric:score===null?null:Object.fromEntries(keys.map(k=>[k,rubric[k]]))});
+    }
+    if(role==='final' && ['simple','standard','complex'].includes(complexity)){
+      row.complexity=complexity;
+      if(['accepted','not_needed','kept_original','disabled','unscored'].includes(correction))row.correction=correction;
+      if(Number.isInteger(before)&&before>=0&&before<=100)row.before=before;
     }
     return row;
   }

@@ -39,7 +39,7 @@ function fixture(last){
   return createEvaluation(createNvidiaClient({NVIDIA_API_KEY:'demo'},mock));
 }
 async function run(e){
-  const {plan}=await e.execute('orchestrate_agents',{prompt:'Calcule 7*6'});
+  const {plan}=await e.execute('orchestrate_agents',{prompt:'Calcule 7*6',complexity:'complex',autocorrect:false});
   assert.equal(plan.max_generations,9);
   assert.equal(plan.steps.at(-1).role,'assess');
   return e.execute('orchestrate_agents',{action:'execute',plan_id:plan.plan_id,confirm:true});

@@ -1,4 +1,4 @@
-# 2.0.0-alpha.8 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.9 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,19 +12,29 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 8 · Orquestração de agentes
+## Alpha 9 · Orquestração de agentes
 
 A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
 
-Após os votos, o servidor executa planejamento e análise especializada em paralelo. A especialidade acompanha a tarefa, como testes de código, cálculo independente, terminologia, edição criativa, verificação de evidências ou auditoria de formato. O redator recebe os dois resultados. O revisor confere o rascunho e o principal gera a resposta final.
+A prévia classifica a complexidade por extensão, tipo de tarefa, Skill, termos de análise e múltiplas etapas em português e inglês. É uma heurística. Consulte `complexity.signals` ou escolha `complexity` manualmente.
 
-A prévia mostra `generations` (oito por padrão), `max_generations` (até nove) e `output_token_limit`, que inclui a reserva de uma tentativa. Para reproduzir as quatro chamadas da Alpha 5, use `evaluate:false`, `consensus:false`, `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
+| Nível | Etapas padrão | Gerações | Máximo |
+| --- | --- | ---: | ---: |
+| simple | Dois votos, síntese e avaliação | 4 | 7 |
+| standard | Inclui rascunho e revisão | 6 | 9 |
+| complex | Inclui também planejamento e especialista em paralelo | 8 | 11 |
 
-Em tarefas de raciocínio com resposta numérica simples, NUMERIC_RESULT_NOT_CORROBORATED indica ausência do número na revisão ou na análise de apoio. É uma checagem de consistência textual. A presença do número não garante a correção da conta.
+Com `auto`, pedidos sem sinais usam o nível simples, um sinal indica intermediário e dois ou mais indicam complexo. Quando disponíveis, Lightning e Super VL assumem a liderança nos níveis menores e no complexo, respectivamente. Seleção explícita, benchmarks completos e histórico elegível têm prioridade.
+
+Abaixo de 60/100 ou com correção factual ou relevância abaixo de 2/4, o modelo principal tenta uma revisão e o avaliador a pontua de novo. Só aceitamos melhora estrita sem queda em nenhum critério, sem conflito detectado e acima dos mínimos. Veja `correction.status`, `before` e `after`. Sem avaliação válida, preservamos a resposta. Use `autocorrect:false` para desativar. As notas são estimativas.
+
+A prévia reserva até duas gerações condicionais e uma recuperação em `max_generations` e `output_token_limit`. Para reproduzir o fluxo de quatro etapas da Alpha 5, use `complexity:"complex"`, `evaluate:false`, `consensus:false`, `parallel:false` e `recovery:false`. A recuperação exige dois modelos distintos. Um único erro 404, 5xx ou timeout de inferência sem Retry-After permite repetir aquela etapa no outro modelo. Falhas simultâneas, autenticação, cota ou cancelamento impedem novas chamadas. Uma chamada já iniciada pode consumir tokens. Confira `trace`, `wave`, `retry` e `recovered`.
+
+Em tarefas de raciocínio com resposta numérica simples, NUMERIC_RESULT_NOT_CORROBORATED indica ausência do número na revisão ou na análise de apoio. No nível simples, a checagem usa ambos os votos. É uma checagem de consistência textual. A presença do número não garante a correção da conta.
 
 ### Avaliação semântica e painel
 
-Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para comparar os dois votos com a síntese e avaliar a resposta final. A chamada inclui o pedido, votos e resposta, usa até 256 tokens de saída e não é repetida. Desative com `evaluate:false` para manter o orçamento da Alpha 7. O revisor pode ter votado, portanto a nota não é uma auditoria independente.
+Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para comparar os dois votos com a síntese e avaliar a resposta final. A chamada inclui o pedido, votos e resposta, usa até 256 tokens de saída e não é repetida. Desative com `evaluate:false` para desativar também a autocorreção. O revisor pode ter votado, portanto a nota não é uma auditoria independente.
 
 | evaluation.semantic | Interpretação |
 | --- | --- |
@@ -37,7 +47,7 @@ Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para compar
 
 O campo `evaluation.quality.rubric` traz correção, relevância, cobertura e clareza, cada uma de 0 a 4. A nota de 0 a 100 é a soma dividida por 16, multiplicada por 100 e arredondada. Notas abaixo de 60 geram aviso. Não há verificação externa dos fatos. Uma falha do avaliador preserva a resposta com nota nula e aviso. A checagem de números interpreta ponto e vírgula como separadores decimais, sem agrupamento de milhares.
 
-Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 8 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
+Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 9 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
 
 ### Memória, escolha do modelo e consenso
 
@@ -88,8 +98,10 @@ A prévia consulta o catálogo sem enviar o texto para inferência. Confira `pla
 | review | Revisor | Verificação e correções |
 | final | Principal | Resposta consolidada |
 | assess | Revisor | Sentido e qualidade estimada |
+| correct | Principal | Correção condicional |
+| reassess | Revisor | Nova avaliação quando a resposta mudou |
 
-A classificação da tarefa define os critérios de revisão. A preferência inicial é Nemotron Lightning com Super VL na revisão, segundo testes exploratórios de texto. Caso faltem no catálogo, a prévia usa os candidatos documentados disponíveis. Um único modelo pode assumir todos os papéis. Os IDs opcionais `primary` e `reviewer` fixam escolhas. Com `use_history:true`, o histórico de avaliações pode orientar a escolha do principal quando não houver ID explícito. Consulte a prévia para saber a combinação efetiva.
+A classificação da tarefa define os critérios de revisão. Nos dois níveis menores, a preferência inicial é Nemotron Lightning com Super VL na revisão. No complexo, a ordem se inverte. Caso faltem no catálogo, a prévia usa os candidatos documentados disponíveis. Com consensus:false, um único modelo pode assumir todos os papéis. Os IDs opcionais `primary` e `reviewer` fixam escolhas. Com `use_history:true`, o histórico de avaliações pode orientar a escolha do principal quando não houver ID explícito. Consulte a prévia para saber a combinação efetiva.
 
 O pedido aceita até 8.000 caracteres. Cada etapa usa de 128 a 2.048 tokens de saída configuráveis, com padrão de 768 e teto de 512 para plano, especialista e revisão. As entradas são adicionais. O pedido e as sugestões anteriores são enviados à NVIDIA conforme a etapa. O plano fica na memória até ser substituído, consumido ou expirar. O servidor não acrescenta o texto ao histórico.
 
