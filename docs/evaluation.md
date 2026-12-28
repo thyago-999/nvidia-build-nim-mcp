@@ -1,4 +1,4 @@
-# 2.0.0-alpha.9 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.10 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,7 +12,13 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 9 · Orquestração de agentes
+## Alpha 10 · Continuação automática
+
+Em `query_model`, `compare_models` e `ask_auto`, `max_tokens` define o orçamento por segmento. O padrão de 1.024 sobe para 3.072 em prompts longos ou com termos de programação. Se houver `max_output_tokens` no catálogo, ele restringe cada segmento. O provedor pode impor limites adicionais. A chave `max_continuations` aceita 0 a 3 e tem padrão 2. Para limitar a uma geração, use 0 e desative o fallback.
+
+Após `length` com texto, o mesmo modelo recebe o pedido e a resposta parcial. O servidor exige um sufixo comum antes de juntar os trechos. Falta de avanço, falha, encaixe duvidoso, limite de bytes ou esgotamento de tentativas preservam o trecho confirmado. Confira `continuation.reason` e `response_complete`. O uso agregado cobre apenas campos informados em todas as chamadas. O histórico de segmentos descreve cada consumo. A retomada pode aumentar a latência e o consumo de entrada. Sondas, benchmarks e planos de agentes preservam os orçamentos originais, sem chamadas de continuação ocultas.
+
+## Alpha 10 · Orquestração de agentes
 
 A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
 
@@ -47,7 +53,7 @@ Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para compar
 
 O campo `evaluation.quality.rubric` traz correção, relevância, cobertura e clareza, cada uma de 0 a 4. A nota de 0 a 100 é a soma dividida por 16, multiplicada por 100 e arredondada. Notas abaixo de 60 geram aviso. Não há verificação externa dos fatos. Uma falha do avaliador preserva a resposta com nota nula e aviso. A checagem de números interpreta ponto e vírgula como separadores decimais, sem agrupamento de milhares.
 
-Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 9 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
+Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 10 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
 
 ### Memória, escolha do modelo e consenso
 
@@ -103,7 +109,7 @@ A prévia consulta o catálogo sem enviar o texto para inferência. Confira `pla
 
 A classificação da tarefa define os critérios de revisão. Nos dois níveis menores, a preferência inicial é Nemotron Lightning com Super VL na revisão. No complexo, a ordem se inverte. Caso faltem no catálogo, a prévia usa os candidatos documentados disponíveis. Com consensus:false, um único modelo pode assumir todos os papéis. Os IDs opcionais `primary` e `reviewer` fixam escolhas. Com `use_history:true`, o histórico de avaliações pode orientar a escolha do principal quando não houver ID explícito. Consulte a prévia para saber a combinação efetiva.
 
-O pedido aceita até 8.000 caracteres. Cada etapa usa de 128 a 2.048 tokens de saída configuráveis, com padrão de 768 e teto de 512 para plano, especialista e revisão. As entradas são adicionais. O pedido e as sugestões anteriores são enviados à NVIDIA conforme a etapa. O plano fica na memória até ser substituído, consumido ou expirar. O servidor não acrescenta o texto ao histórico.
+O pedido aceita até 8.000 caracteres. Cada etapa usa um orçamento configurável a partir de 128 tokens, com padrão de 768 e teto de 512 para plano, especialista e revisão. As entradas são adicionais. O pedido e as sugestões anteriores são enviados à NVIDIA conforme a etapa. O plano fica na memória até ser substituído, consumido ou expirar. O servidor não acrescenta o texto ao histórico.
 
 Uma falha sem recuperação disponível, cancelamento, resposta incompleta ou excesso de contexto interrompe o fluxo. A execução confere o catálogo novamente. O resultado inclui `trace` com os modelos, etapas, tempos e consumo informado. Em caso de falha, consulte `error.code` e, quando disponível, `failed_role`. O prazo de cada requisição é de 60 segundos. Ajuste o tempo de espera do cliente para comportar a sequência. A revisão é uma análise de texto e pode errar.
 

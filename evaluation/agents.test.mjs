@@ -57,7 +57,7 @@ test('confirmation cannot change the reviewed plan, old and expired plans fail',
 });
 test('strict inputs and model eligibility',async()=>{
   const f=fixture(null,[lead]);
-  for(const arg of [{prompt:' '},{prompt,primary:'unknown'},{prompt,max_tokens:4096},{prompt,tools:[]},{prompt,confirm:true}])
+  for(const arg of [{prompt:' '},{prompt,primary:'unknown'},{prompt,max_tokens:Infinity},{prompt,tools:[]},{prompt,confirm:true}])
     assert.equal((await f.call(arg)).error.code,'INVALID_ARGUMENT');
   assert.equal(f.read(),0);
   assert.equal((await f.call({prompt,reviewer:second})).error.code,'MODEL_NOT_LISTED');

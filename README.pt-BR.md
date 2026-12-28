@@ -63,8 +63,9 @@ Para imagens, use `select_model` com `{"with_images":true}` e forneça `images` 
 ## Limites e consumo
 
 - Até 24.000 caracteres por prompt e quatro imagens de até 1 MiB cada.
-- Saída padrão de 1.024 tokens, máximo de 4.096. O modelo Nemotron Lightning do exemplo usa `reasoning_budget=0` por padrão.
-- O prazo padrão é 60 segundos. A avaliação opcional aceita limites por modelo. O servidor não repete inferências automaticamente. Uma chamada interrompida pode já ter consumido cota.
+- A Alpha 10 remove o teto de 4.096 tokens. `max_tokens` vale por trecho e respeita limites do provedor. O padrão é 1.024 ou 3.072 conforme o pedido. O modelo Nemotron Lightning do exemplo usa `reasoning_budget=0` por padrão.
+- O prazo padrão é 60 segundos. A avaliação opcional aceita limites por modelo. A continuação automática só retoma saídas visíveis cortadas por limite. Uma chamada interrompida pode já ter consumido cota.
+- Em `query_model`, `compare_models` e `ask_auto`, `max_continuations` permite de 0 a 3 retomadas por modelo, com padrão 2. Cada uma reenvia o texto anterior e consome cota. Verifique `response_complete`, `continuation` e `segments`. O encaixe textual não garante a correção da resposta.
 - O controle local do MCP admite até 12 chamadas de ferramenta por minuto e duas simultâneas por processo. A comparação executa chamadas em sequência.
 - Uso de tokens somente quando informado pela NVIDIA. O tempo inclui rede. Preço, saldo, gratuidade e qualidade não são estimados. O uso pelo ChatGPT ainda envolve processamento do ChatGPT.
 

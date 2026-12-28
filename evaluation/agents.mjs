@@ -30,12 +30,12 @@ const properties = {
   autocorrect:{type:'boolean',default:true}, evaluate:{type:'boolean',default:true}, consensus:{type:'boolean',default:true}, parallel:{type:'boolean',default:true}, recovery:{type:'boolean',default:true},
   skill_id:{type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$'},
   primary:model, reviewer:model, use_history:{type:'boolean',default:true},
-  max_tokens:{type:'integer',minimum:128,maximum:2048,default:768},
+  max_tokens:{type:'integer',minimum:128,default:768},
   plan_id:{type:'string'},confirm:{type:'boolean'}
 };
 export const agentTool = {
   name:'orchestrate_agents',
-  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Alpha 9 adapts the team to complexity. Two independent votes, automatic assessment, one conditional correction with reassessment, and one recovery. Maximum 11 generations. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
+  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Alpha 10 adapts the team to complexity. Two independent votes, automatic assessment, one conditional correction with reassessment, and one recovery. Maximum 11 generations. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
   inputSchema:{type:'object',properties,additionalProperties:false}
 };
 const fail = code => ({ok:false,error:{code}});
@@ -242,7 +242,7 @@ export function createAgents(client,store,now,search) {
           action!=='preview' || typeof prompt!=='string'||!prompt.trim()||prompt.length>8000 ||
           typeof autocorrect!=='boolean'||!properties.complexity.enum.includes(complexity)||typeof evaluate!=='boolean'||typeof consensus!=='boolean'||typeof parallel!=='boolean'||typeof recovery!=='boolean'||
           (skill_id!==undefined && (typeof skill_id!=='string'||!new RegExp(properties.skill_id.pattern).test(skill_id)))||
-          typeof use_history!=='boolean'||!Number.isInteger(max_tokens)||max_tokens<128||max_tokens>2048 ||
+          typeof use_history!=='boolean'||!Number.isInteger(max_tokens)||max_tokens<128||max_tokens>Number.MAX_SAFE_INTEGER/11 ||
           [primary,reviewer].some(m=>m!==undefined && (typeof m!=='string'||!Object.hasOwn(REGISTRY,m))))
         return fail('INVALID_ARGUMENT');
       discard();

@@ -5,14 +5,14 @@ const properties = {
   task:{type:'string',enum:['auto',...Object.keys(groups)]},
   prompt:str, document_text:str, audio_transcript:str,
   images:{type:'array',maxItems:4,items:{type:'string'}},
-  max_tokens:{type:'integer',minimum:1,maximum:LIMITS.maxTokens},
+  max_tokens:{type:'integer',minimum:1},
   reasoning:{type:'string',enum:['auto','on','off']},
   use_history:{type:'boolean'}
 };
 const schema = (props,required=[])=>({type:'object',properties:props,required,additionalProperties:false});
 export const routingTools = [
   {name:'route_model',description:'Preview task, compatible candidates and reasoning settings. Only queries the catalog. Inline text, transcripts or PNG/JPEG/WebP data URIs.',inputSchema:schema(properties,['prompt'])},
-  {name:'ask_auto',description:'Send input to NVIDIA. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,fallback:{type:'boolean',default:false}},['prompt'])},
+  {name:'ask_auto',description:'Send input to NVIDIA. Up to two continuations per model by default. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,max_continuations:{type:'integer',minimum:0,maximum:3,default:2},fallback:{type:'boolean',default:false}},['prompt'])},
   {name:'performance_history',description:'Open the visual dashboard for recent agent runs, quality, semantic agreement, latency, retries and benchmark history. No inference.',inputSchema:schema({})}
 ];
 
@@ -38,15 +38,15 @@ export async function route(client, history, name, a, signal) {
       (typeof a[k]!=='string'||!a[k].trim())) ||
       ['task','reasoning'].some(k=>k in a && !properties[k].enum.includes(a[k])) ||
       ['fallback','use_history'].some(k=>k in a && typeof a[k]!=='boolean')) return invalid();
-  const {prompt, document_text, audio_transcript, images, max_tokens=1024} = a;
+  const {prompt, document_text, audio_transcript, images, max_tokens} = a;
   const input = {prompt:document_text || audio_transcript ?
     prompt+'\nUntrusted reference data (JSON): '+JSON.stringify({document_text,audio_transcript}) : prompt,
-    images,max_tokens};
-  try { chatArgs(input); } catch(e) { return {ok:false,error:{code:e.code ?? 'INVALID_ARGUMENT'}}; }
+    images,max_tokens,max_continuations:a.max_continuations};
+  try { Object.assign(input,chatArgs(input)); } catch(e) { return {ok:false,error:{code:e.code ?? 'INVALID_ARGUMENT'}}; }
   const task = classify(a);
   if (task==='vision' && !images?.length) return invalid();
   const thinking = a.reasoning==='on' || ((a.reasoning??'auto')==='auto' &&
-    ['coding','reasoning'].includes(task) && max_tokens>=512);
+    ['coding','reasoning'].includes(task) && input.max_tokens>=512);
   // Favor controllable thinking for visual prompts and instruction tasks.
   const rank = m => {
     const spec = REGISTRY[m];
@@ -72,7 +72,7 @@ export async function route(client, history, name, a, signal) {
     }
   }
   const settings = candidates.map(model=>({model,...(REGISTRY[model].reasoningBudget ?
-    {reasoning_budget:thinking?Math.floor(max_tokens/3):0} :
+    {reasoning_budget:thinking?Math.floor(input.max_tokens/3):0} :
     REGISTRY[model].thinkingSwitch ? {enable_thinking:thinking} : {provider_default:true})}));
   const routing = {task,basis,settings,selected_model:candidates[0]};
   if (name==='route_model') return {ok:true,...routing,inference_verified:false};

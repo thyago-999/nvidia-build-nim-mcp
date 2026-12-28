@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alpha 9 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
+[2.0 Alpha 10 · Orchestrate agents, search the NVIDIA catalog and evaluate models](docs/evaluation.md)
 [Claude Code / Claude Desktop · Windows](docs/claude.md)
 
 **English** · [Português (Brasil)](README.pt-BR.md) · [Report a bug](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Request a feature](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
@@ -70,9 +70,10 @@ Check each entry in `results`. A successful request can still contain incomplete
 
 ## Limits and privacy
 
-- Up to 24,000 prompt characters and 4,096 output tokens. Default output is 1,024 tokens.
+- Up to 24,000 prompt characters. `max_tokens` is the per-segment budget, subject to NVIDIA limits. Defaults are 1,024 or 3,072 depending on the prompt. The previous 4,096 ceiling is removed.
+- `query_model`, `compare_models` and `ask_auto` can resume visible outputs cut by length. `max_continuations` defaults to 2 per model (0 disables, maximum 3). Each continuation resends prior text and consumes quota. Inspect `response_complete`, `continuation` and `segments`. A matched suffix cannot guarantee semantic correctness.
 - Use `select_model` with `{"with_images":true}` for image input. Supply up to four PNG, JPEG or WebP base64 data URIs in the images array, up to 1 MiB each. Remote image URLs are not fetched.
-- Up to 12 tool calls per minute and two concurrent calls per local process. Remote requests default to 60 seconds. The opt-in evaluator supports per-model timeouts. No automatic inference retries.
+- Up to 12 tool calls per minute and two concurrent calls per local process. Remote requests default to 60 seconds. The opt-in evaluator supports per-model timeouts. Failed requests are not retried by the continuation loop.
 - Inference goes to NVIDIA. Your client may also process the content. Use synthetic examples for testing.
 - For a private HTTPS deployment, see [deployment notes](docs/hosting.md) and [security guidance](SECURITY.md). The hosted adapter requires your own authentication and storage.
 

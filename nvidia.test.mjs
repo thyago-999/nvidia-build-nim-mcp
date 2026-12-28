@@ -30,7 +30,7 @@ test('manual inference pins host, rejects redirects and uses bounded default', a
 });
 test('unknown, injected and oversized parameters fail before network', async () => {
   const { client, calls } = mock();
-  for (const args of [{ model: ids[0], prompt: 'Oi', api_key: 'bad' }, { model: 'https://evil.test', prompt: 'Oi' }, { model: ids[0], prompt: 'x'.repeat(24001) }, { model: ids[0], prompt: 'Oi', max_tokens: 99999 }]) assert.equal((await client.execute('query_model', args)).ok, false);
+  for (const args of [{ model: ids[0], prompt: 'Oi', api_key: 'bad' }, { model: 'https://evil.test', prompt: 'Oi' }, { model: ids[0], prompt: 'x'.repeat(24001) }, { model: ids[0], prompt: 'Oi', max_tokens: Number.MAX_SAFE_INTEGER+1 }]) assert.equal((await client.execute('query_model', args)).ok, false);
   assert.equal(calls.length, 0);
 });
 test('image compatibility and no arbitrary external image URLs', async () => {
@@ -119,4 +119,72 @@ test('MCP discovery, schema, call and malformed input', async () => {
   const result = await (await call('tools/call', { name: 'test_connection' })).json(); assert.equal(result.result.isError, false);
   const err = await (await call('tools/call', { name: 'bad' })).json(); assert.equal(err.result.isError, true);
   const bad = await handleMcp(new Request('https://private.test/mcp', { method: 'POST', body: '[' }), {}); assert.equal(bad.status, 400);
+});
+
+const chunk=(content,finish_reason='length',usage=completion.usage)=>Response.json({choices:[{message:{content},finish_reason}],usage});
+const query={model:ids[0],prompt:'Continue'};
+test('Alpha 10 accepts large budgets and chooses adaptive defaults',async()=>{
+  const {client,calls}=mock();
+  for(const [args,expected] of [[{max_tokens:16384},16384],[{prompt:'Código Python'},3072]]){
+    await client.execute('query_model',{...query,...args});
+    assert.equal(JSON.parse(calls.at(-1).options.body).max_tokens,expected);
+  }
+});
+test('merge verified suffix including a split line and sum reported usage',async()=>{
+  const head='def soma(a, b):\n    return a';
+  const responses=[chunk(head),chunk(head.slice(-24)+' + b','stop')];
+  const {client,calls}=mock(()=>responses.shift());
+  const r=await client.execute('query_model',query);
+  assert.equal(r.content,head+' + b');
+  assert.equal(r.response_complete,true);
+  assert.equal(r.usage.total_tokens,14);
+  assert.equal(r.segments.length,2);
+  assert.ok(JSON.parse(calls.at(-1).options.body).messages[0].content.includes(head));
+});
+for(const [name,next,reason] of [
+  ['restart',()=>chunk('unrelated','stop'),'UNVERIFIED_JOIN'],
+  ['repeat',()=>chunk('hello','stop'),'NO_PROGRESS'],
+  ['quota',()=>new Response(null,{status:429}),'RATE_LIMITED'],
+  ['no output',()=>chunk(null),'OUTPUT_LIMIT_REACHED']
+])test('partial output on '+name,async()=>{
+  let n=0;
+  const {client}=mock(()=>n++?next():chunk('hello'));
+  const r=await client.execute('query_model',query);
+  assert.equal(r.content,'hello');
+  assert.equal(r.response_complete,false);
+  assert.equal(r.continuation.reason,reason);
+  if(name==='quota')assert.equal(r.usage,null);
+  assert.equal(n,2);
+});
+test('bounded continuations, opt out and validation',async()=>{
+  for(const limit of [undefined,0,1,3,4]){
+    let n=0;
+    const {client}=mock(()=>chunk('x'.repeat(++n)));
+    const r=await client.execute('query_model',{...query,max_continuations:limit});
+    if(limit===4){assert.equal(n,0);assert.equal(r.ok,false);continue;}
+    assert.equal(n,1+(limit??2));
+    assert.equal(r.truncated,true);
+  }
+});
+test('model metadata caps segment and insufficient context prevents continuation',async()=>{
+  const client=createNvidiaClient({NVIDIA_API_KEY:'test'},async(url,opts)=>{
+    if(!opts.body)return Response.json({data:[{id:ids[0],context_window:120,max_output_tokens:64}]});
+    assert.equal(JSON.parse(opts.body).max_tokens,64);
+    return chunk('hi');
+  });
+  const r=await client.execute('query_model',query);
+  assert.equal(r.continuation.reason,'CONTEXT_LIMIT');
+});
+test('no hidden continuations in evaluation batches',async()=>{
+  const {client,calls}=mock(()=>chunk('abc'));
+  const r=await client.forBatch().execute('query_model',query);
+  assert.equal(r.truncated,true);
+  assert.equal(calls.length,2);
+});
+test('continuation after an interrupted identifier uses a unique line prefix',async()=>{
+  const parts=[chunk('def a(): return 1\ndef second'),chunk('def second(): return 2','stop')];
+  const {client}=mock(()=>parts.shift());
+  const r=await client.execute('query_model',query);
+  assert.equal(r.content,'def a(): return 1\ndef second(): return 2');
+  assert.ok(r.response_complete);
 });
