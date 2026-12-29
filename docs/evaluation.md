@@ -1,4 +1,4 @@
-# 2.0.0-alpha.11 · Agent orchestration, NVIDIA catalog and evaluation
+# 2.0.0-alpha.12 · Agent orchestration, NVIDIA catalog and evaluation
 
 **Português** — Execute `node examples/evaluate-offline.mjs` para ver uma comparação simulada sem chave. Para habilitar as sete ferramentas adicionais no cliente MCP, acrescente `--evaluation` depois do caminho de server.mjs. A prévia de evaluate_models é local. Confira o plano e autorize cada execução no cliente. O diagnóstico consulta o catálogo. Na avaliação, apenas a execução solicita gerações. O limite de saída não inclui entradas nem representa um teto financeiro. O resultado é exploratório e vale para os casos escolhidos.
 
@@ -12,7 +12,31 @@ Append `--evaluation` to the existing client arguments, e.g. `["C:/projects/nvid
 
 Keep the process private to one user. Use your client's approval controls for every execution. The server checks a one-use plan and matching caps, but cannot authenticate human consent from a tool argument. Never give untrusted agents unattended access to a key.
 
-## Alpha 11 · Resposta compacta e revisão sob demanda
+## Alpha 12 · Delegação seletiva e entrega de código
+
+`delegate_code` usa `mode:auto`. Pedidos com menos de 220 caracteres sem sinais como módulo, algoritmo, testes ou complexidade voltam ao cliente com `decision.delegate=false` e zero chamadas. O cliente pode resolver a tarefa. `mode:local` sempre devolve essa indicação. `mode:force` delega mesmo uma tarefa curta. A ferramenta não inicia o Codex. Em `ask_auto` a opção `selective:true` ativa a mesma triagem para texto. `route_model` inclui a recomendação. Pedidos diretos a modelos continuam explícitos.
+
+Para ativar em um servidor local, crie uma pasta dedicada e configure a variável no ambiente do processo. Exemplo para PowerShell na raiz do projeto.
+
+```powershell
+New-Item -ItemType Directory -Force -Path .\nim-output
+$env:NIM_OUTPUT_DIR = (Resolve-Path .\nim-output).Path
+node server.mjs --evaluation
+```
+
+Exemplo de argumentos para gerar um arquivo novo.
+
+```json
+{"filename":"janela.py","prompt":"Implemente um módulo Python de máximos em janela deslizante em tempo O(n). Retorne uma lista e valide k.","mode":"auto","review":"auto"}
+```
+
+O padrão usa Nemotron Lightning. Pode haver até duas continuações e uma revisão. A resposta traz referência, bytes, linhas, revisão e uso informado. A pasta deve ser confiável e já existir. O nome aceita letras ASCII, números, sublinhado, hífen e uma extensão permitida, sem caminhos. A criação é exclusiva. Um conflito de nome pode ocorrer depois do consumo de inferência. O limite do arquivo é 64 KiB. Não habilite a pasta dentro de diretórios que carregam código automaticamente.
+
+O servidor privado do ChatGPT usa armazenamento criptografado por usuário e entrega um link autenticado por 24 horas. Após expirar, o download fica bloqueado e os registros expirados são limpos em gravações posteriores. Não há gravação automática no Windows a partir do servidor remoto.
+
+As verificações estáticas procuram movimentação de listas, cópias, reordenação e varreduras dentro de laços e alguns riscos de índices de fila. São heurísticas com possíveis falsos positivos e negativos. Se um risco persistir, se a geração ficar incompleta ou se a resposta trouxer avisos, a ferramenta recusa a gravação. Nunca executa código. Valide o conteúdo antes de usar. O tamanho do recibo não mede o consumo do Codex.
+
+## Alpha 12 · Resposta compacta e revisão sob demanda
 
 `query_model` e `ask_auto` aplicam concisão por instrução, sem cortar o texto final. Em pedidos de código ou JSON sem Markdown podem retirar uma cerca externa. `compact:false` restaura os detalhes. Em `ask_auto`, a lista completa de candidatos fica disponível nessa modalidade ou na prévia `route_model`.
 
@@ -22,13 +46,13 @@ Só há revisão de texto concluído, sem imagens, quando outro modelo documenta
 
 Comparações, sondas, benchmarks e planos de agentes mantêm seus próprios critérios e orçamentos. A economia de cota do Codex exige medição externa.
 
-## Alpha 11 · Continuação automática
+## Alpha 12 · Continuação automática
 
 Em `query_model`, `compare_models` e `ask_auto`, `max_tokens` define o orçamento por segmento. O padrão de 1.024 sobe para 3.072 em prompts longos ou com termos de programação. Se houver `max_output_tokens` no catálogo, ele restringe cada segmento. O provedor pode impor limites adicionais. A chave `max_continuations` aceita 0 a 3 e tem padrão 2. Para limitar a uma geração, use 0 e desative o fallback.
 
 Após `length` com texto, o mesmo modelo recebe o pedido e a resposta parcial. O servidor exige um sufixo comum antes de juntar os trechos. Falta de avanço, falha, encaixe duvidoso, limite de bytes ou esgotamento de tentativas preservam o trecho confirmado. Confira `continuation.reason` e `response_complete`. O uso agregado cobre apenas campos informados em todas as chamadas. O histórico de segmentos descreve cada consumo. A retomada pode aumentar a latência e o consumo de entrada. Sondas, benchmarks e planos de agentes preservam os orçamentos originais, sem chamadas de continuação ocultas.
 
-## Alpha 11 · Orquestração de agentes
+## Alpha 12 · Orquestração de agentes
 
 A ferramenta local `orchestrate_agents` usa apenas o servidor Node.js do projeto e a API NVIDIA. A consulta opcional a Skills também lê o repositório público da NVIDIA. O servidor não executa comandos, não acessa arquivos do usuário e não instala Agents, Skills ou Blueprints. Não precisa de Docker, GPU local ou outros serviços.
 
@@ -63,7 +87,7 @@ Com `evaluate:true` (padrão), a etapa `assess` usa o modelo revisor para compar
 
 O campo `evaluation.quality.rubric` traz correção, relevância, cobertura e clareza, cada uma de 0 a 4. A nota de 0 a 100 é a soma dividida por 16, multiplicada por 100 e arredondada. Notas abaixo de 60 geram aviso. Não há verificação externa dos fatos. Uma falha do avaliador preserva a resposta com nota nula e aviso. A checagem de números interpreta ponto e vírgula como separadores decimais, sem agrupamento de milhares.
 
-Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 11 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
+Peça “Abra o painel de desempenho da NVIDIA” ou chame `performance_history` com `{}`. Clientes com suporte a MCP Apps podem renderizar o painel entregue por `resources/read`. Selecione uma execução para consultar notas, tempos por chamada, consenso, erros e novas tentativas. O histórico é um retrato do momento da consulta, não uma transmissão ao vivo. Nos demais clientes, consulte os dados estruturados. Execuções anteriores à Alpha 12 ficam sem nota. O limite de 120 tentativas pode deixar a execução mais antiga incompleta.
 
 ### Memória, escolha do modelo e consenso
 

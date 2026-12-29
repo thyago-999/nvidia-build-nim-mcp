@@ -1,6 +1,6 @@
 # NVIDIA Build/NIM MCP
 
-[2.0 Alfa 8 · Orquestração de agentes, catálogo da NVIDIA e avaliação](docs/evaluation.md)
+[2.0 Alfa 12 · Orquestração de agentes, catálogo da NVIDIA e avaliação](docs/evaluation.md)
 [Claude Code / Claude Desktop · Windows](docs/claude.md)
 
 **Português (Brasil)** · [English](README.md) · [Relatar erro](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=bug.yml) · [Sugerir melhoria](https://github.com/thyago-999/nvidia-build-nim-mcp/issues/new?template=feature.yml)
@@ -8,6 +8,8 @@
 ![NVIDIA Build/NIM MCP · stdio → HTTPS](docs/flow.svg)
 
 Servidor MCP independente para listar, escolher, consultar e comparar modelos pelo [NVIDIA Build](https://build.nvidia.com/). Todas as chamadas de inferência vão diretamente para `https://integrate.api.nvidia.com/v1/chat/completions`. O catálogo vem de `/v1/models` no mesmo domínio. Sem intermediários de inferência.
+
+Na Alpha 12, `delegate_code` avalia o pedido antes de chamar a NVIDIA. Configure `NIM_OUTPUT_DIR` no servidor local para gravar novos arquivos em uma pasta existente. Na instalação privada do ChatGPT, o download autenticado fica disponível por 24 horas. [Exemplos e limites](docs/evaluation.md).
 
 Cada instalação usa sua própria credencial. O repositório contém código e testes. A instalação privada do ChatGPT, os dados pessoais e as chaves ficam fora dele.
 

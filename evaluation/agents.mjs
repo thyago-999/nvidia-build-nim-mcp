@@ -35,7 +35,7 @@ const properties = {
 };
 export const agentTool = {
   name:'orchestrate_agents',
-  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Alpha 11 adapts the team to complexity. Two independent votes, automatic assessment, one conditional correction with reassessment, and one recovery. Maximum 11 generations. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
+  description:'Text only. Preview the team and token limits using the live catalog. After user approval execute the plan once with confirm=true and plan_id. Alpha 12 adapts the team to complexity. Two independent votes, automatic assessment, one conditional correction with reassessment, and one recovery. Maximum 11 generations. Scores are estimates. Optional skill_id from search_catalog supplies a text excerpt. No tools or code execution.',
   inputSchema:{type:'object',properties,additionalProperties:false}
 };
 const fail = code => ({ok:false,error:{code}});

@@ -1,3 +1,4 @@
+import {decide} from '../delegation.mjs';
 import { REGISTRY, chatArgs, LIMITS } from '../nvidia.mjs';
 import { groups } from './general.mjs';
 const str = {type:'string',minLength:1,maxLength:LIMITS.promptChars};
@@ -12,7 +13,7 @@ const properties = {
 const schema = (props,required=[])=>({type:'object',properties:props,required,additionalProperties:false});
 export const routingTools = [
   {name:'route_model',description:'Preview task, compatible candidates and reasoning settings. Only queries the catalog. Inline text, transcripts or PNG/JPEG/WebP data URIs.',inputSchema:schema(properties,['prompt'])},
-  {name:'ask_auto',description:'Compact NVIDIA answer by default. Up to one additional text review when needed. Up to two continuations per model by default. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,compact:{type:'boolean',default:true},review:{type:'string',enum:['auto','always','off'],default:'auto'},max_continuations:{type:'integer',minimum:0,maximum:3,default:2},fallback:{type:'boolean',default:false}},['prompt'])},
+  {name:'ask_auto',description:'Compact NVIDIA answer by default. Up to one additional text review when needed. Up to two continuations per model by default. Set fallback only with permission for one additional generation on a different model. No raw audio or file paths.',inputSchema:schema({...properties,selective:{type:'boolean',default:false,description:'Skip NVIDIA for small requests. Caller handles them locally.'},compact:{type:'boolean',default:true},review:{type:'string',enum:['auto','always','off'],default:'auto'},max_continuations:{type:'integer',minimum:0,maximum:3,default:2},fallback:{type:'boolean',default:false}},['prompt'])},
   {name:'performance_history',description:'Open the visual dashboard for recent agent runs, quality, semantic agreement, latency, retries and benchmark history. No inference.',inputSchema:schema({})}
 ];
 
@@ -38,7 +39,7 @@ export async function route(client, history, name, a, signal) {
       (typeof a[k]!=='string'||!a[k].trim())) ||
       ['task','reasoning'].some(k=>k in a && !properties[k].enum.includes(a[k])) ||
       ('review' in a && !['auto','always','off'].includes(a.review)) ||
-      ['compact','fallback','use_history'].some(k=>k in a && typeof a[k]!=='boolean')) return invalid();
+      ['selective','compact','fallback','use_history'].some(k=>k in a && typeof a[k]!=='boolean')) return invalid();
   const {prompt, document_text, audio_transcript, images, max_tokens} = a;
   const input = {prompt:document_text || audio_transcript ?
     prompt+'\nUntrusted reference data (JSON): '+JSON.stringify({document_text,audio_transcript}) : prompt,
@@ -46,6 +47,8 @@ export async function route(client, history, name, a, signal) {
   try { Object.assign(input,chatArgs(input)); } catch(e) { return {ok:false,error:{code:e.code ?? 'INVALID_ARGUMENT'}}; }
   const task = classify(a);
   if (task==='vision' && !images?.length) return invalid();
+  const decision=decide(input.prompt);
+  if(a.selective && !images?.length && !decision.delegate)return {ok:true,decision,model_calls:0,inference_verified:false};
   const thinking = a.reasoning==='on' || ((a.reasoning??'auto')==='auto' &&
     ['coding','reasoning'].includes(task) && input.max_tokens>=512);
   // Favor controllable thinking for visual prompts and instruction tasks.
@@ -76,7 +79,7 @@ export async function route(client, history, name, a, signal) {
     {reasoning_budget:thinking?Math.floor(input.max_tokens/3):0} :
     REGISTRY[model].thinkingSwitch ? {enable_thinking:thinking} : {provider_default:true})}));
   const routing = {task,basis,settings,selected_model:candidates[0]};
-  if (name==='route_model') return {ok:true,...routing,inference_verified:false};
+  if (name==='route_model') return {ok:true,...routing,decision,inference_verified:false};
   const attempts = [];
   for (const {model,reasoning_budget} of settings.slice(0,a.fallback?2:1)) {
     const result = await batch.execute('query_model',{...input,model,reasoning_budget,compact:a.compact??true,review:a.review??'auto'});

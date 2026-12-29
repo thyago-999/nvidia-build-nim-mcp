@@ -4,6 +4,7 @@ import { once } from 'node:events';
 // MCP over stdin/stdout. No listening socket, persistent logs or credential file.
 const maxBytes = 6_000_000;
 const env = { NVIDIA_API_KEY: process.env.NVIDIA_API_KEY };
+if(process.env.NIM_OUTPUT_DIR)env.saveCode=await (await import('./local-output.mjs')).localOutput(process.env.NIM_OUTPUT_DIR);
 const persistence = process.argv.includes('--evaluation') && process.argv.includes('--history')
   ? await import('./evaluation/history.mjs') : null;
 const evaluation = process.argv.includes('--evaluation')
@@ -34,7 +35,7 @@ async function onLine(line) {
     running.controller.abort();
     return;
   }
-  if (rpc?.method === 'tools/call' && (['ask_auto','route_model','orchestrate_agents'].includes(rpc.params?.name) ||
+  if (rpc?.method === 'tools/call' && (['ask_auto','route_model','orchestrate_agents','delegate_code'].includes(rpc.params?.name) ||
       (rpc.params?.name === 'evaluate_models' && rpc.params.arguments?.action === 'execute'))) {
     if (running) return write(JSON.stringify({jsonrpc:'2.0',id:rpc.id,
       error:{code:-32000,message:'BUSY'}}));
